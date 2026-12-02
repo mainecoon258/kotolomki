@@ -1,26 +1,50 @@
 import type { GameStorage } from '../types';
+import { createLevel } from './levels';
+import { par, starsFor } from './puzzle';
 
 export interface IskraProgress {
-  /** Уровень, который сейчас играется (максимальный открытый). */
+  /** Максимальный открытый уровень (следующий непройденный). */
   level: number;
   /** Лучший результат (ходы) по номеру уровня. */
   best: Record<string, number>;
+  /** Лучшее число звёзд по номеру уровня. */
+  stars: Record<string, number>;
+  /** Главы, объяснение которых игрок уже видел. */
+  seen: string[];
 }
 
+export function freshProgress(): IskraProgress {
+  return { level: 1, best: {}, stars: {}, seen: [] };
+}
+
+const isCount = (v: unknown, min: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min;
+
 export async function loadProgress(storage: GameStorage): Promise<IskraProgress> {
-  const fresh: IskraProgress = { level: 1, best: {} };
+  const progress = freshProgress();
   try {
     const raw = await storage.load();
-    if (!raw) return fresh;
+    if (!raw) return progress;
     const data = JSON.parse(raw) as Partial<IskraProgress>;
-    const level = typeof data.level === 'number' && Number.isInteger(data.level) && data.level >= 1 ? data.level : 1;
-    const best = data.best && typeof data.best === 'object' ? data.best : {};
-    return { level, best };
+    if (isCount(data.level, 1)) progress.level = data.level;
+    for (const [key, moves] of Object.entries(data.best ?? {})) if (isCount(moves, 0)) progress.best[key] = moves;
+    for (const [key, stars] of Object.entries(data.stars ?? {})) {
+      if (isCount(stars, 1) && stars <= 3) progress.stars[key] = stars;
+    }
+    if (Array.isArray(data.seen)) progress.seen = data.seen.filter((id) => typeof id === 'string');
+    // До появления звёзд в сохранении были только ходы — досчитаем звёзды по ним
+    for (const [key, moves] of Object.entries(progress.best)) {
+      if (progress.stars[key] === undefined) progress.stars[key] = starsFor(moves, par(createLevel(Number(key))));
+    }
   } catch {
-    return fresh;
+    // повреждённое сохранение — начинаем с чистого листа
   }
+  return progress;
 }
 
 export function saveProgress(storage: GameStorage, progress: IskraProgress): Promise<void> {
   return storage.save(JSON.stringify(progress));
+}
+
+export function totalStars(progress: IskraProgress): number {
+  return Object.values(progress.stars).reduce((sum, s) => sum + s, 0);
 }

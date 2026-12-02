@@ -2,25 +2,28 @@ import { ref } from '../../shell/dom';
 import { ICONS } from '../../shell/icons';
 import type { GameContext, GameInfo, GameInstance } from '../types';
 import { Board } from './board';
-import { createLevel } from './levels';
-import { loadProgress, saveProgress, type IskraProgress } from './progress';
-import { isSolved, par, resetPuzzle, rotateTile, turnsToSolve, type Puzzle } from './puzzle';
+import { CHAPTERS, chapterOf, createLevel, type Chapter } from './levels';
+import { freshProgress, loadProgress, saveProgress, totalStars, type IskraProgress } from './progress';
+import { isSolved, par, resetPuzzle, rotateTile, starsFor, turnsToSolve, type Puzzle } from './puzzle';
+
+/** Сколько уровней бесконечной главы показывать на карте сверх открытых. */
+const OPEN_CHAPTER_AHEAD = 4;
 
 const TEMPLATE = `
 <div class="screen game-screen">
   <header class="game-header">
     <button type="button" class="icon-btn" data-ref="back" aria-label="В меню">${ICONS.back}</button>
     <div class="game-title brand-title">Искра</div>
-    <span></span>
+    <button type="button" class="icon-btn" data-ref="levelsOpen" aria-label="Уровни">${ICONS.grid}</button>
   </header>
 
   <div class="game-stats">
     <div class="stat">
-      <span class="stat-label">Уровень</span>
+      <span class="stat-label" data-ref="chapter">Уровень</span>
       <span class="stat-value" data-ref="level">–</span>
     </div>
     <div class="stat stat-right">
-      <span class="stat-label">Ходы</span>
+      <span class="stat-label" data-ref="movesLabel">Ходы</span>
       <span class="stat-value" data-ref="moves">0</span>
     </div>
   </div>
@@ -43,26 +46,62 @@ const TEMPLATE = `
       <h2>Уровень пройден!</h2>
       <p data-ref="winStats"></p>
       <button type="button" class="btn primary" data-ref="next">Дальше</button>
+      <button type="button" class="btn link" data-ref="winLevels">Уровни</button>
       <button type="button" class="btn link" data-ref="toMenu">В меню</button>
+    </div>
+  </div>
+
+  <div class="overlay" data-ref="levels" hidden>
+    <div class="card levels-card">
+      <h2>Уровни</h2>
+      <p class="levels-summary" data-ref="levelsSummary"></p>
+      <div data-ref="levelsBody"></div>
+      <button type="button" class="btn" data-ref="levelsClose">Закрыть</button>
+    </div>
+  </div>
+
+  <div class="overlay" data-ref="intro" hidden>
+    <div class="card">
+      <div class="intro-badge">Новая глава</div>
+      <h2 data-ref="introTitle"></h2>
+      <p data-ref="introText"></p>
+      <button type="button" class="btn primary" data-ref="introOk">Понятно</button>
     </div>
   </div>
 </div>`;
 
+function starsHtml(count: number): string {
+  return [1, 2, 3].map((k) => `<span class="${k <= count ? 'on' : ''}">★</span>`).join('');
+}
+
 function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   root.innerHTML = TEMPLATE;
+  const r = <E extends HTMLElement = HTMLElement>(name: string) => ref<E>(root, name);
   const ui = {
-    back: ref<HTMLButtonElement>(root, 'back'),
-    level: ref(root, 'level'),
-    moves: ref(root, 'moves'),
-    board: ref<HTMLCanvasElement>(root, 'board'),
-    boardWrap: ref(root, 'boardWrap'),
-    hint: ref(root, 'hint'),
-    reset: ref<HTMLButtonElement>(root, 'reset'),
-    win: ref(root, 'win'),
-    stars: ref(root, 'stars'),
-    winStats: ref(root, 'winStats'),
-    next: ref<HTMLButtonElement>(root, 'next'),
-    toMenu: ref<HTMLButtonElement>(root, 'toMenu'),
+    back: r<HTMLButtonElement>('back'),
+    levelsOpen: r<HTMLButtonElement>('levelsOpen'),
+    chapter: r('chapter'),
+    level: r('level'),
+    movesLabel: r('movesLabel'),
+    moves: r('moves'),
+    board: r<HTMLCanvasElement>('board'),
+    boardWrap: r('boardWrap'),
+    hint: r('hint'),
+    reset: r<HTMLButtonElement>('reset'),
+    win: r('win'),
+    stars: r('stars'),
+    winStats: r('winStats'),
+    next: r<HTMLButtonElement>('next'),
+    winLevels: r<HTMLButtonElement>('winLevels'),
+    toMenu: r<HTMLButtonElement>('toMenu'),
+    levels: r('levels'),
+    levelsSummary: r('levelsSummary'),
+    levelsBody: r('levelsBody'),
+    levelsClose: r<HTMLButtonElement>('levelsClose'),
+    intro: r('intro'),
+    introTitle: r('introTitle'),
+    introText: r('introText'),
+    introOk: r<HTMLButtonElement>('introOk'),
   };
 
   // В Telegram «Назад» уже есть в шапке окна — свою кнопку прячем, но место оставляем,
@@ -71,9 +110,10 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
 
   const { platform, storage } = ctx;
   const board = new Board(ui.board, ui.boardWrap);
-  let progress: IskraProgress = { level: 1, best: {} };
+  let progress: IskraProgress = freshProgress();
   let level = 1;
   let puzzle: Puzzle | null = null;
+  let target = 0;
   let moves = 0;
   let solved = false;
   let destroyed = false;
@@ -87,13 +127,25 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   function startLevel(n: number): void {
     level = n;
     puzzle = createLevel(n);
+    target = par(puzzle);
     moves = 0;
     solved = false;
     window.clearTimeout(winTimer);
     board.setPuzzle(puzzle, true);
     ui.win.hidden = true;
+    ui.levels.hidden = true;
     ui.hint.hidden = n > 2;
+    const chapter = chapterOf(n);
+    ui.chapter.textContent = chapter.title;
+    ui.movesLabel.textContent = `Ходы · цель ${target}`;
     updateHud();
+    if (chapter.intro && !progress.seen.includes(chapter.id)) showIntro(chapter);
+  }
+
+  function showIntro(chapter: Chapter): void {
+    ui.introTitle.textContent = chapter.title;
+    ui.introText.textContent = chapter.intro;
+    ui.intro.hidden = false;
   }
 
   function finishLevel(p: Puzzle): void {
@@ -101,11 +153,11 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     platform.haptic('success');
     board.playWin();
 
-    const target = par(p);
-    const stars = moves <= target ? 3 : moves <= Math.ceil(target * 1.5) ? 2 : 1;
+    const stars = starsFor(moves, target);
     const key = String(level);
     const prevBest = progress.best[key];
     progress.best[key] = prevBest === undefined ? moves : Math.min(prevBest, moves);
+    progress.stars[key] = Math.max(progress.stars[key] ?? 0, stars);
     progress.level = Math.max(progress.level, level + 1);
     void saveProgress(storage, progress);
 
@@ -113,9 +165,47 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     Array.from(ui.stars.children).forEach((star, i) => star.classList.toggle('lit', i < stars));
     // Даём полюбоваться волной света, потом показываем итог
     winTimer = window.setTimeout(() => {
-      if (solved) ui.win.hidden = false;
+      if (solved && puzzle === p) ui.win.hidden = false;
     }, 900);
   }
+
+  // ---------- Карта уровней ----------
+
+  function renderLevels(): void {
+    const passed = Object.keys(progress.stars).length;
+    ui.levelsSummary.textContent = `Пройдено: ${passed} · звёзд: ${totalStars(progress)}`;
+    let html = '';
+    for (const chapter of CHAPTERS) {
+      const last = chapter.last ?? Math.max(chapter.first + 14, progress.level + OPEN_CHAPTER_AHEAD);
+      const range = chapter.last === null ? `${chapter.first}+` : `${chapter.first}–${chapter.last}`;
+      html += `<section class="chapter">
+        <div class="chapter-head"><span class="chapter-title">${chapter.title}</span><span class="chapter-range">${range}</span></div>`;
+      if (chapter.first > progress.level) {
+        html += `<p class="chapter-locked">Откроется после уровня ${chapter.first - 1}</p></section>`;
+        continue;
+      }
+      html += '<div class="level-grid">';
+      for (let n = chapter.first; n <= last; n++) {
+        const locked = n > progress.level;
+        const stars = progress.stars[String(n)] ?? 0;
+        const classes = ['lvl', locked ? 'locked' : '', n === level ? 'current' : ''].filter(Boolean).join(' ');
+        html += `<button type="button" class="${classes}" data-level="${n}" ${locked ? 'disabled' : ''}>
+          <span class="lvl-num">${n}</span><span class="lvl-stars">${starsHtml(stars)}</span></button>`;
+      }
+      html += '</div></section>';
+    }
+    ui.levelsBody.innerHTML = html;
+  }
+
+  function openLevels(): void {
+    renderLevels();
+    ui.win.hidden = true;
+    ui.levels.hidden = false;
+    // Прокрутим к текущему уровню, чтобы не листать с начала
+    ui.levelsBody.querySelector('.lvl.current')?.scrollIntoView({ block: 'center' });
+  }
+
+  // ---------- События ----------
 
   board.onTap = (index) => {
     if (!puzzle || solved) return;
@@ -137,6 +227,22 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   ui.next.addEventListener('click', () => startLevel(level + 1));
   ui.back.addEventListener('click', () => ctx.exit());
   ui.toMenu.addEventListener('click', () => ctx.exit());
+  ui.levelsOpen.addEventListener('click', openLevels);
+  ui.winLevels.addEventListener('click', openLevels);
+  ui.levelsClose.addEventListener('click', () => {
+    ui.levels.hidden = true;
+    if (solved) ui.win.hidden = false;
+  });
+  ui.levelsBody.addEventListener('click', (e) => {
+    const button = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-level]');
+    if (button && !button.disabled) startLevel(Number(button.dataset.level));
+  });
+  ui.introOk.addEventListener('click', () => {
+    const chapter = chapterOf(level);
+    if (!progress.seen.includes(chapter.id)) progress.seen.push(chapter.id);
+    void saveProgress(storage, progress);
+    ui.intro.hidden = true;
+  });
 
   void loadProgress(storage).then((saved) => {
     if (destroyed) return;
@@ -177,7 +283,8 @@ export const iskra: GameInfo = {
   icon: '⚡',
   async progressLabel(storage) {
     const progress = await loadProgress(storage);
-    return `Уровень ${progress.level}`;
+    const stars = totalStars(progress);
+    return stars ? `Уровень ${progress.level} · ★ ${stars}` : `Уровень ${progress.level}`;
   },
   mount,
 };

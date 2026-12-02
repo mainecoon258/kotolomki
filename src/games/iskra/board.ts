@@ -1,20 +1,24 @@
-import { bitCount, DX, DY, poweredCells, type Puzzle } from './puzzle';
+import { bitCount, DX, DY, networkDistances, owners, type Puzzle } from './puzzle';
 
 const COLORS = {
   tile: '#121a2e',
   tileOn: '#17243f',
   pipe: '#2e3b5a',
-  pipeOn: '#5eeaff',
-  pipeGlow: 'rgba(94, 234, 255, 0.22)',
   lampOff: '#1b2540',
   lampOffRing: '#3a4a6e',
   lampOn: '#ffd166',
   lampCore: '#fffbe8',
   lampGlow: 'rgba(255, 209, 102, 0.28)',
-  sourceGlow: 'rgba(255, 183, 3, 0.2)',
-  sourceRing: '#ffb703',
   sourceCore: '#fff3c4',
+  wrapEdge: 'rgba(94, 234, 255, 0.45)',
 };
+
+/** У каждого ядра своя сеть своего цвета (на обычных уровнях ядро одно — голубая сеть). */
+const NETWORKS = [
+  { pipe: '#5eeaff', glow: 'rgba(94, 234, 255, 0.22)', ring: '#ffb703', halo: 'rgba(255, 183, 3, 0.2)' },
+  { pipe: '#ff8fd6', glow: 'rgba(255, 143, 214, 0.22)', ring: '#ff5fb7', halo: 'rgba(255, 95, 183, 0.2)' },
+  { pipe: '#a6ff7a', glow: 'rgba(166, 255, 122, 0.2)', ring: '#57d957', halo: 'rgba(87, 217, 87, 0.2)' },
+];
 
 /** Скорость «волны» света при победе, клеток в секунду. */
 const WAVE_SPEED = 9;
@@ -34,7 +38,8 @@ export class Board {
   private puzzle: Puzzle | null = null;
   /** Видимый угол каждой плитки в четвертях оборота — плавно догоняет puzzle.turns. */
   private angles: number[] = [];
-  private powered: boolean[] = [];
+  /** Номер сети (ядра), до которой дошла энергия, или -1. */
+  private owner: number[] = [];
   private distances: number[] = [];
   private sizePx = 0;
   private dpr = 1;
@@ -68,18 +73,15 @@ export class Board {
   /** Показать новый уровень. intro — плитки эффектно докручиваются на место. */
   setPuzzle(puzzle: Puzzle, intro: boolean): void {
     this.puzzle = puzzle;
-    this.angles = puzzle.turns.map((t) => (intro ? t - 1 : t));
-    const n = puzzle.size;
-    const sx = puzzle.source % n;
-    const sy = Math.floor(puzzle.source / n);
-    this.distances = puzzle.base.map((_, i) => Math.abs((i % n) - sx) + Math.abs(Math.floor(i / n) - sy));
+    this.angles = puzzle.turns.map((t, i) => (intro && !puzzle.blocked[i] ? t - 1 : t));
+    this.distances = networkDistances(puzzle);
     this.winStart = -1;
     this.refresh();
   }
 
   /** Вызывать после каждого поворота: пересчитывает, куда дошла энергия. */
   refresh(): void {
-    if (this.puzzle) this.powered = poweredCells(this.puzzle);
+    if (this.puzzle) this.owner = owners(this.puzzle);
     this.dirty = true;
   }
 
@@ -111,7 +113,8 @@ export class Board {
     const x = Math.floor(((e.clientX - rect.left) / rect.width) * p.size);
     const y = Math.floor(((e.clientY - rect.top) / rect.height) * p.size);
     if (x < 0 || y < 0 || x >= p.size || y >= p.size) return;
-    this.onTap?.(y * p.size + x);
+    const index = y * p.size + x;
+    if (!p.blocked[index]) this.onTap?.(index);
   }
 
   private frame = (now: number): void => {
@@ -167,15 +170,22 @@ export class Board {
       const y0 = Math.floor(i / n) * cell;
       const cx = x0 + cell / 2;
       const cy = y0 + cell / 2;
-      const on = this.powered[i];
+
+      // Дырка фигурного поля — только едва заметная точка
+      if (puzzle.blocked[i]) {
+        circle(ctx, cx, cy, Math.max(1.5, cell * 0.04), '#1a2340');
+        continue;
+      }
+
+      const net = this.owner[i] >= 0 ? NETWORKS[this.owner[i] % NETWORKS.length] : null;
       const flash = waveT >= 0 ? Math.max(0, 1 - Math.abs(waveT * WAVE_SPEED - this.distances[i]) / 1.3) : 0;
 
       // Плитка
       roundRect(ctx, x0 + gap / 2, y0 + gap / 2, cell - gap, cell - gap, cell * 0.16);
-      ctx.fillStyle = on ? COLORS.tileOn : COLORS.tile;
+      ctx.fillStyle = net ? COLORS.tileOn : COLORS.tile;
       ctx.fill();
-      if (flash > 0) {
-        ctx.fillStyle = `rgba(94, 234, 255, ${0.22 * flash})`;
+      if (flash > 0 && net) {
+        ctx.fillStyle = net.glow.replace(/[\d.]+\)$/, `${0.5 * flash})`);
         ctx.fill();
       }
 
@@ -184,12 +194,23 @@ export class Board {
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate((this.angles[i] * Math.PI) / 2);
-      if (on) strokeArms(ctx, mask, cell / 2, pipeWidth * 2.6, COLORS.pipeGlow);
-      strokeArms(ctx, mask, cell / 2, pipeWidth, on ? COLORS.pipeOn : COLORS.pipe);
+      if (net) strokeArms(ctx, mask, cell / 2, pipeWidth * 2.6, net.glow);
+      strokeArms(ctx, mask, cell / 2, pipeWidth, net ? net.pipe : COLORS.pipe);
       ctx.restore();
 
-      if (i === puzzle.source) drawSource(ctx, cx, cy, cell);
-      else if (bitCount(mask) === 1) drawLamp(ctx, cx, cy, cell, on, flash);
+      const sourceIndex = puzzle.sources.indexOf(i);
+      if (sourceIndex >= 0) drawSource(ctx, cx, cy, cell, NETWORKS[sourceIndex % NETWORKS.length]);
+      else if (bitCount(mask) === 1) drawLamp(ctx, cx, cy, cell, net !== null, flash);
+    }
+
+    // Поле без краёв: пунктирная рамка — «края склеены»
+    if (puzzle.wrap) {
+      ctx.save();
+      ctx.setLineDash([cell * 0.18, cell * 0.14]);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = COLORS.wrapEdge;
+      ctx.strokeRect(1, 1, this.sizePx - 2, this.sizePx - 2);
+      ctx.restore();
     }
   }
 }
@@ -210,9 +231,15 @@ function strokeArms(ctx: CanvasRenderingContext2D, mask: number, length: number,
   ctx.stroke();
 }
 
-function drawSource(ctx: CanvasRenderingContext2D, cx: number, cy: number, cell: number): void {
-  circle(ctx, cx, cy, cell * 0.32, COLORS.sourceGlow);
-  circle(ctx, cx, cy, cell * 0.21, COLORS.sourceRing);
+function drawSource(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  cell: number,
+  net: (typeof NETWORKS)[number],
+): void {
+  circle(ctx, cx, cy, cell * 0.32, net.halo);
+  circle(ctx, cx, cy, cell * 0.21, net.ring);
   circle(ctx, cx, cy, cell * 0.12, COLORS.sourceCore);
 }
 
