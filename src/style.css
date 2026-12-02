@@ -1,0 +1,370 @@
+:root {
+  --bg: #0b1020;
+  --panel: #141c33;
+  --panel-border: #24304f;
+  --text: #e8eeff;
+  --muted: #8592b5;
+  --accent: #5eeaff;
+  --gold: #ffd166;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+body {
+  background: radial-gradient(120% 70% at 50% 0%, #16213f 0%, var(--bg) 65%);
+}
+
+#app {
+  height: var(--app-height, 100vh);
+  max-width: 520px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  /* Отступы от выреза камеры и «чёлки» на iPhone/Android */
+  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+
+.screen {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.brand-title {
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: linear-gradient(90deg, var(--accent), var(--gold));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* ---------- Меню сборника ---------- */
+
+.menu-screen {
+  gap: 24px;
+  overflow-y: auto;
+}
+
+.menu-header {
+  padding-top: 20px;
+  text-align: center;
+}
+
+.logo {
+  display: block;
+  width: 76px;
+  height: 76px;
+  margin: 0 auto 10px;
+  filter: drop-shadow(0 0 18px rgba(94, 234, 255, 0.25));
+}
+
+.menu-header h1 {
+  margin: 0;
+  font-size: 32px;
+}
+
+.menu-greeting {
+  margin: 6px 0 0;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.game-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.game-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--panel-border);
+  border-radius: 18px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.08s ease, border-color 0.15s;
+}
+
+button.game-card:hover {
+  border-color: #3a4c7a;
+}
+
+button.game-card:active {
+  transform: scale(0.98);
+}
+
+.game-icon {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(94, 234, 255, 0.18), rgba(255, 209, 102, 0.14));
+  font-size: 28px;
+}
+
+.game-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.game-name {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.game-tagline {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.game-progress {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.game-card.soon {
+  border-style: dashed;
+  background: transparent;
+  cursor: default;
+  opacity: 0.65;
+}
+
+.game-card.soon .game-icon {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+/* ---------- Экран игры ---------- */
+
+.game-header {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+}
+
+.game-title {
+  text-align: center;
+  font-size: 22px;
+}
+
+.icon-btn {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.icon-btn:active {
+  transform: scale(0.94);
+}
+
+.game-stats {
+  display: flex;
+  justify-content: space-between;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stat-right {
+  align-items: flex-end;
+}
+
+.stat-label {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.board-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.board {
+  display: block;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.hint {
+  margin: 0;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+/* ---------- Кнопки ---------- */
+
+.bottombar {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+
+.btn {
+  appearance: none;
+  border: 1px solid var(--panel-border);
+  border-radius: 14px;
+  padding: 12px 28px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.08s ease;
+}
+
+.btn:active {
+  transform: scale(0.96);
+}
+
+.btn.primary {
+  border: none;
+  background: linear-gradient(180deg, #7af2ff, #22b4d6);
+  color: #04121c;
+}
+
+.btn.link {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* ---------- Окно победы ---------- */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(4, 7, 16, 0.72);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  animation: fade-in 0.2s ease-out;
+}
+
+.card {
+  width: min(100%, 340px);
+  padding: 28px 24px 16px;
+  border: 1px solid var(--panel-border);
+  border-radius: 22px;
+  background: var(--panel);
+  text-align: center;
+  animation: pop-in 0.3s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.card h2 {
+  margin: 10px 0 6px;
+  font-size: 22px;
+}
+
+.card p {
+  margin: 0 0 20px;
+  color: var(--muted);
+}
+
+.card .btn {
+  width: 100%;
+}
+
+.card .btn.link {
+  margin-top: 4px;
+}
+
+.stars {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  font-size: 40px;
+  line-height: 1;
+}
+
+.stars span {
+  color: #2a3555;
+}
+
+.stars span.lit {
+  color: var(--gold);
+  text-shadow: 0 0 18px rgba(255, 209, 102, 0.55);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
