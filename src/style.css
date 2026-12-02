@@ -205,6 +205,11 @@ button.game-card:active {
   transform: scale(0.94);
 }
 
+.icon-btn svg {
+  width: 22px;
+  height: 22px;
+}
+
 .game-stats {
   display: flex;
   justify-content: space-between;
@@ -354,6 +359,226 @@ button.game-card:active {
 .stars span.lit {
   color: var(--gold);
   text-shadow: 0 0 18px rgba(255, 209, 102, 0.55);
+}
+
+.card .btn.choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.btn.choice small {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.card .win-record {
+  margin: -12px 0 18px;
+  font-weight: 700;
+  color: var(--gold);
+}
+
+/* ---------- Судоку ---------- */
+
+.sudoku-board {
+  --cell: 36px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+  background: #3a4c7a;
+}
+
+.sbox {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  min-width: 0;
+  min-height: 0;
+  gap: 1px;
+  overflow: hidden;
+  background: #222d4a;
+}
+
+.sbox:nth-child(1) {
+  border-top-left-radius: 9px;
+}
+
+.sbox:nth-child(3) {
+  border-top-right-radius: 9px;
+}
+
+.sbox:nth-child(7) {
+  border-bottom-left-radius: 9px;
+}
+
+.sbox:nth-child(9) {
+  border-bottom-right-radius: 9px;
+}
+
+.scell {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  background: #121a2e;
+  color: var(--accent);
+  font-size: calc(var(--cell) * 0.56);
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+
+.scell.given {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.scell.peer {
+  background: #18233f;
+}
+
+.scell.same {
+  background: #1f3658;
+}
+
+.scell.selected {
+  background: #24496e;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.scell.conflict {
+  color: #ff6b7a;
+}
+
+.snotes {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  place-items: center;
+  font-size: calc(var(--cell) * 0.24);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.sudoku-board.solved .scell {
+  animation: sudoku-wave 0.7s ease-out both;
+  animation-delay: calc(var(--wave) * 45ms);
+}
+
+@keyframes sudoku-wave {
+  40% {
+    background: rgba(94, 234, 255, 0.35);
+    color: #fff;
+  }
+}
+
+.sudoku-tools {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.tool {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 2px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tool svg {
+  width: 24px;
+  height: 24px;
+  color: var(--text);
+}
+
+.tool:active {
+  background: var(--panel);
+}
+
+.tool:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.tool.active,
+.tool.active svg {
+  color: var(--accent);
+}
+
+.tool-badge {
+  position: absolute;
+  top: 0;
+  right: 10%;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: var(--panel-border);
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.tool.active .tool-badge {
+  background: var(--accent);
+  color: #04121c;
+}
+
+.numpad {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 5px;
+}
+
+.num {
+  height: clamp(44px, 7vh, 58px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 0;
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.num-digit {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.num-left {
+  min-height: 11px;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.num:active {
+  transform: scale(0.94);
+}
+
+.num.done {
+  opacity: 0.3;
 }
 
 @keyframes fade-in {

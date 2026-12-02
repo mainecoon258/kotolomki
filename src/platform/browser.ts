@@ -21,6 +21,8 @@ export class BrowserPlatform implements Platform {
   haptic(kind: HapticKind): void {
     // Работает на Android; iPhone вибрацию из браузера не поддерживает
     if (typeof navigator.vibrate !== 'function') return;
+    // До первого касания экрана браузер всё равно запрещает вибрацию
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
     try {
       navigator.vibrate(kind === 'tap' ? 8 : kind === 'success' ? [15, 60, 25] : 40);
     } catch {

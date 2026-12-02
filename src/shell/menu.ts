@@ -64,7 +64,7 @@ export function renderMenu(root: HTMLElement, opts: MenuOptions): void {
     <div class="game-card soon">
       <span class="game-icon">🧩</span>
       <span class="game-text">
-        <span class="game-name">Скоро новые головоломки</span>
+        <span class="game-name">Скоро ещё головоломки</span>
         <span class="game-tagline">Уже в работе</span>
       </span>
     </div>`;

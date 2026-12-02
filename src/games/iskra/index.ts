@@ -1,18 +1,15 @@
 import { ref } from '../../shell/dom';
+import { ICONS } from '../../shell/icons';
 import type { GameContext, GameInfo, GameInstance } from '../types';
 import { Board } from './board';
 import { createLevel } from './levels';
 import { loadProgress, saveProgress, type IskraProgress } from './progress';
 import { isSolved, par, resetPuzzle, rotateTile, turnsToSolve, type Puzzle } from './puzzle';
 
-const BACK_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-  <path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
-</svg>`;
-
 const TEMPLATE = `
 <div class="screen game-screen">
   <header class="game-header">
-    <button type="button" class="icon-btn" data-ref="back" aria-label="В меню">${BACK_ICON}</button>
+    <button type="button" class="icon-btn" data-ref="back" aria-label="В меню">${ICONS.back}</button>
     <div class="game-title brand-title">Искра</div>
     <span></span>
   </header>
