@@ -900,6 +900,325 @@ button.game-card:active {
   transform: scale(0.94);
 }
 
+/* ---------- Котограммы ---------- */
+
+.nono-gallery,
+.nono-play {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.nono-gallery {
+  overflow-y: auto;
+}
+
+.gallery-sub {
+  margin: 0;
+  font-size: 14px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.gallery-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 6px;
+  border: 1px solid var(--panel-border);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: transform 0.08s ease;
+}
+
+.gallery-card:active {
+  transform: scale(0.97);
+}
+
+.gallery-preview {
+  width: 72px;
+  height: 72px;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--panel-border);
+  border-radius: 10px;
+  background: #0e1527;
+  color: var(--muted);
+  font-size: 30px;
+  font-weight: 700;
+}
+
+.gallery-card.solved .gallery-preview {
+  border-style: solid;
+}
+
+.gallery-preview canvas {
+  width: 64px;
+  height: 64px;
+  image-rendering: pixelated;
+}
+
+.gallery-name {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.gallery-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.gallery-help {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--muted);
+}
+
+.nono {
+  --c: 24px;
+  --rw: 60px;
+  --ch: 60px;
+  --cf: 12px;
+  display: grid;
+  grid-template-columns: var(--rw) calc(var(--c) * var(--n));
+  grid-template-rows: var(--ch) calc(var(--c) * var(--n));
+}
+
+.nono-cols {
+  display: grid;
+  grid-template-columns: repeat(var(--n), var(--c));
+}
+
+.nono-rows {
+  display: grid;
+  grid-template-rows: repeat(var(--n), var(--c));
+}
+
+.colclue,
+.rowclue {
+  font-size: var(--cf);
+  font-weight: 600;
+  line-height: 1.15;
+  transition: opacity 0.2s, background-color 0.2s;
+}
+
+.colclue {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1px;
+  padding-bottom: 4px;
+  border-radius: 6px 6px 0 0;
+}
+
+.rowclue {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(var(--c) * 0.25);
+  padding-right: 6px;
+  border-radius: 6px 0 0 6px;
+}
+
+/* Лёгкая «зебра», чтобы числа не путались между соседними линиями */
+.colclue:nth-child(even),
+.rowclue:nth-child(even) {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.colclue.done,
+.rowclue.done {
+  opacity: 0.35;
+}
+
+.colclue.hl,
+.rowclue.hl {
+  background: rgba(255, 209, 102, 0.22);
+  opacity: 1;
+}
+
+.nono-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--n), var(--c));
+  grid-template-rows: repeat(var(--n), var(--c));
+  outline: 2px solid #3d4f80;
+  touch-action: none;
+  transition: outline-color 0.4s;
+}
+
+.ncell {
+  position: relative;
+  background: #121a2e;
+  box-shadow:
+    inset calc(-1 * var(--rb, 1px)) 0 0 var(--rc, #222d4a),
+    inset 0 calc(-1 * var(--bw, 1px)) 0 var(--bc, #222d4a);
+  cursor: pointer;
+}
+
+.ncell.br {
+  --rb: 2px;
+  --rc: #3d4f80;
+}
+
+.ncell.bb {
+  --bw: 2px;
+  --bc: #3d4f80;
+}
+
+.ncell.f {
+  background: #d7e3ff;
+}
+
+.ncell.x::before,
+.ncell.x::after,
+.mode-cross::before,
+.mode-cross::after {
+  content: '';
+  position: absolute;
+  left: 24%;
+  right: 24%;
+  top: calc(50% - 1px);
+  height: 2px;
+  border-radius: 1px;
+  background: #5b6a92;
+  transform: rotate(45deg);
+}
+
+.ncell.x::after,
+.mode-cross::after {
+  transform: rotate(-45deg);
+}
+
+.ncell.flash-good {
+  animation: flash-good 1.4s ease-out;
+}
+
+.ncell.flash-bad {
+  animation: flash-bad 1.4s ease-out;
+}
+
+@keyframes flash-good {
+  0%,
+  50% {
+    box-shadow: inset 0 0 0 3px var(--gold);
+  }
+}
+
+@keyframes flash-bad {
+  0%,
+  50% {
+    box-shadow: inset 0 0 0 3px #ff6b7a;
+  }
+}
+
+/* Картинка разгадана: клетки окрашиваются волной, числа и сетка исчезают */
+.nono.revealed .ncell {
+  background: var(--pc);
+  box-shadow: none;
+  transition: background-color 0.5s ease calc(var(--d, 0) * 1ms);
+}
+
+.nono.revealed .ncell::before,
+.nono.revealed .ncell::after {
+  display: none;
+}
+
+.nono.revealed .nono-cols,
+.nono.revealed .nono-rows {
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+
+.nono.revealed .nono-grid {
+  outline-color: transparent;
+}
+
+.nono-toast {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 128px;
+  z-index: 4;
+  padding: 10px 14px;
+  border: 1px solid #4a4370;
+  border-radius: 14px;
+  background: #2a2a4c;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: center;
+  animation: sheet-in 0.2s ease-out;
+}
+
+.nono-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.segmented.nono-mode {
+  grid-template-columns: 1fr 1fr;
+}
+
+.nono-mode button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 4px;
+  font-size: 15px;
+}
+
+.mode-fill,
+.mode-cross {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.mode-fill {
+  border-radius: 3px;
+  background: #d7e3ff;
+}
+
+.nono-tools {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.reveal-title {
+  font-size: 20px;
+  font-weight: 800;
+  text-align: center;
+  color: var(--gold);
+}
+
+.reveal-text {
+  margin: 0;
+  font-size: 14px;
+  text-align: center;
+  color: var(--muted);
+}
+
 /* ---------- Панель подсказки ---------- */
 
 .hint-sheet {
