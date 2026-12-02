@@ -20,6 +20,9 @@ export interface GameContext {
   exit(): void;
   /** Поделиться результатом: ссылку на сборник оболочка добавит сама. */
   share(text: string): void;
+  /** Видел ли игрок обучение этой игры (показываем его автоматически только один раз). */
+  tutorialSeen(): Promise<boolean>;
+  markTutorialSeen(): void;
 }
 
 export interface GameInstance {

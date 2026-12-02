@@ -85,6 +85,15 @@ export class Board {
     this.dirty = true;
   }
 
+  /** Где на экране находится клетка — для подсветки в обучении. */
+  cellRect(index: number): DOMRect | null {
+    const p = this.puzzle;
+    if (!p) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const cell = rect.width / p.size;
+    return new DOMRect(rect.left + (index % p.size) * cell, rect.top + Math.floor(index / p.size) * cell, cell, cell);
+  }
+
   playWin(): void {
     this.winStart = performance.now();
     this.winDuration = ((Math.max(...this.distances) + 2) / WAVE_SPEED) * 1000;

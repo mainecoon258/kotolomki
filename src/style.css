@@ -244,6 +244,85 @@ button.game-card:active {
   margin-top: 18px;
 }
 
+/* ---------- Обучение ---------- */
+
+.coach {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+
+.coach.dim {
+  background: rgba(4, 7, 16, 0.6);
+}
+
+.coach-spot {
+  position: fixed;
+  border-radius: 14px;
+  outline: 2px solid var(--gold);
+  box-shadow: 0 0 0 9999px rgba(4, 7, 16, 0.6);
+  transition:
+    left 0.25s,
+    top 0.25s,
+    width 0.25s,
+    height 0.25s;
+}
+
+/* Шаг ждёт действия — подсветка мягко пульсирует, приглашая коснуться */
+.coach.waiting .coach-spot {
+  animation: coach-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes coach-pulse {
+  50% {
+    outline-color: rgba(255, 209, 102, 0.35);
+    outline-offset: 3px;
+  }
+}
+
+.coach-card {
+  position: fixed;
+  left: 50%;
+  width: min(calc(100% - 32px), 400px);
+  padding: 14px 16px 8px;
+  border: 1px solid #4a4370;
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
+  transform: translateX(-50%);
+  animation: sheet-in 0.2s ease-out;
+}
+
+.coach-progress {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--gold);
+}
+
+.coach-text {
+  margin: 0 0 8px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.coach-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.coach-actions .btn {
+  padding: 10px 18px;
+}
+
+.coach-actions .btn.link {
+  padding-left: 0;
+}
+
 /* ---------- Поделиться ---------- */
 
 .card .share-btn {
@@ -590,14 +669,20 @@ button.game-card:active {
 
 /* ---------- Статистика ---------- */
 
+/* Шапка с несколькими кнопками по краям: стороны равной ширины — заголовок остаётся по центру */
 .game-header-wide {
-  grid-template-columns: 96px 1fr 96px;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 8px;
 }
 
 .header-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.header-actions.header-left {
+  justify-content: flex-start;
 }
 
 .stats-card {

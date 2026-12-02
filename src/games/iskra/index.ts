@@ -1,21 +1,27 @@
 import { ref } from '../../shell/dom';
 import { ICONS } from '../../shell/icons';
+import { startCoach } from '../../shell/coach';
 import { plural } from '../../shell/plural';
 import type { GameContext, GameInfo, GameInstance } from '../types';
 import { Board } from './board';
 import { CHAPTERS, chapterOf, createLevel, type Chapter } from './levels';
 import { freshProgress, loadProgress, saveProgress, totalStars, type IskraProgress } from './progress';
-import { isSolved, par, resetPuzzle, rotateTile, starsFor, turnsToSolve, type Puzzle } from './puzzle';
+import { isSolved, neighbor, par, resetPuzzle, rotateTile, starsFor, turnsToSolve, type Puzzle } from './puzzle';
 
 /** Сколько уровней бесконечной главы показывать на карте сверх открытых. */
 const OPEN_CHAPTER_AHEAD = 4;
 
 const TEMPLATE = `
 <div class="screen game-screen">
-  <header class="game-header">
-    <button type="button" class="icon-btn" data-ref="back" aria-label="В меню">${ICONS.back}</button>
+  <header class="game-header game-header-wide">
+    <div class="header-actions header-left">
+      <button type="button" class="icon-btn" data-ref="back" aria-label="В меню">${ICONS.back}</button>
+      <button type="button" class="icon-btn" data-ref="help" aria-label="Как играть">${ICONS.help}</button>
+    </div>
     <div class="game-title brand-title">Искра</div>
-    <button type="button" class="icon-btn" data-ref="levelsOpen" aria-label="Уровни">${ICONS.grid}</button>
+    <div class="header-actions">
+      <button type="button" class="icon-btn" data-ref="levelsOpen" aria-label="Уровни">${ICONS.grid}</button>
+    </div>
   </header>
 
   <div class="game-stats">
@@ -81,6 +87,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   const r = <E extends HTMLElement = HTMLElement>(name: string) => ref<E>(root, name);
   const ui = {
     back: r<HTMLButtonElement>('back'),
+    help: r<HTMLButtonElement>('help'),
     levelsOpen: r<HTMLButtonElement>('levelsOpen'),
     chapter: r('chapter'),
     level: r('level'),
@@ -107,9 +114,8 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     introOk: r<HTMLButtonElement>('introOk'),
   };
 
-  // В Telegram «Назад» уже есть в шапке окна — свою кнопку прячем, но место оставляем,
-  // чтобы заголовок не съехал
-  if (ctx.platform.hasNativeBack) ui.back.style.visibility = 'hidden';
+  // В Telegram «Назад» уже есть в шапке окна — свою кнопку прячем
+  if (ctx.platform.hasNativeBack) ui.back.hidden = true;
 
   const { platform, storage } = ctx;
   const board = new Board(ui.board, ui.boardWrap);
@@ -122,6 +128,9 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   let destroyed = false;
   let winTimer = 0;
   let shareText = '';
+  /** Обучение: остановить его и «крючок», через который шаг узнаёт о повороте плитки. */
+  let stopCoach: (() => void) | null = null;
+  let tapHook: ((index: number) => void) | null = null;
 
   const updateHud = () => {
     ui.level.textContent = String(level);
@@ -129,6 +138,12 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   };
 
   function startLevel(n: number): void {
+    // Ушли на другой уровень посреди обучения — дальше игрок разберётся сам
+    if (stopCoach) {
+      stopCoach();
+      stopCoach = null;
+      ctx.markTutorialSeen();
+    }
     level = n;
     puzzle = createLevel(n);
     target = par(puzzle);
@@ -152,7 +167,64 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     ui.intro.hidden = false;
   }
 
+  // ---------- Обучение ----------
+
+  /** Плитка для первого касания: рядом с ядром и повёрнутая неправильно (или любая неправильная). */
+  function tutorialTile(p: Puzzle): number {
+    const source = p.sources[0];
+    const wrong = (i: number) => !p.blocked[i] && turnsToSolve(p.base[i], p.turns[i]) > 0;
+    for (let d = 0; d < 4; d++) {
+      if (!(p.base[source] & (1 << d))) continue;
+      const j = neighbor(p, source, d);
+      if (j >= 0 && wrong(j)) return j;
+    }
+    const any = p.base.findIndex((_, i) => wrong(i));
+    return any >= 0 ? any : source;
+  }
+
+  function startTutorial(): void {
+    if (!puzzle || solved) return;
+    stopCoach?.();
+    const p = puzzle;
+    const source = p.sources[0];
+    const tile = tutorialTile(p);
+    stopCoach = startCoach(
+      [
+        {
+          text: 'Это ядро — из него идёт энергия. Светятся только те трубы, до которых она дошла.',
+          target: () => board.cellRect(source),
+        },
+        {
+          text: 'Коснись подсвеченной плитки — она повернётся на четверть оборота.',
+          target: () => board.cellRect(tile),
+          waitFor: (done) => {
+            tapHook = (i) => i === tile && done();
+            return () => (tapHook = null);
+          },
+        },
+        {
+          text: 'Поворачивай плитки, пока энергия не дойдёт до всех ламп, а трубы не перестанут торчать в пустоту.',
+          target: () => ui.board,
+        },
+        {
+          text: 'Чем меньше ходов, тем больше звёзд — цель написана вверху. Все уровни и звёзды — за этой кнопкой.',
+          target: () => ui.levelsOpen,
+        },
+      ],
+      () => {
+        stopCoach = null;
+        ctx.markTutorialSeen();
+      },
+    );
+  }
+
   function finishLevel(p: Puzzle): void {
+    // Уровень решён прямо во время обучения — оно своё дело сделало
+    if (stopCoach) {
+      stopCoach();
+      stopCoach = null;
+      ctx.markTutorialSeen();
+    }
     solved = true;
     platform.haptic('success');
     board.playWin();
@@ -221,6 +293,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     platform.haptic('tap');
     board.refresh();
     updateHud();
+    tapHook?.(index);
     if (isSolved(puzzle)) finishLevel(puzzle);
   };
 
@@ -236,6 +309,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   ui.back.addEventListener('click', () => ctx.exit());
   ui.toMenu.addEventListener('click', () => ctx.exit());
   ui.levelsOpen.addEventListener('click', openLevels);
+  ui.help.addEventListener('click', startTutorial);
   ui.winLevels.addEventListener('click', openLevels);
   ui.levelsClose.addEventListener('click', () => {
     ui.levels.hidden = true;
@@ -256,6 +330,12 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     if (destroyed) return;
     progress = saved;
     startLevel(saved.level);
+    // Новичку — обучение на первом уровне (один раз)
+    if (saved.level === 1) {
+      void ctx.tutorialSeen().then((seen) => {
+        if (!seen && !destroyed) startTutorial();
+      });
+    }
   });
 
   // Только при разработке: в консоли браузера __iskra.solve() или __iskra.goto(10)
@@ -277,6 +357,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   return {
     destroy() {
       destroyed = true;
+      stopCoach?.();
       window.clearTimeout(winTimer);
       board.destroy();
       if (import.meta.env.DEV) Reflect.deleteProperty(window, '__iskra');

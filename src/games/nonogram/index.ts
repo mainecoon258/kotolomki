@@ -1,3 +1,4 @@
+import { startCoach, unionRect, type CoachStep } from '../../shell/coach';
 import { ref } from '../../shell/dom';
 import { ICONS } from '../../shell/icons';
 import type { GameContext, GameInfo, GameInstance } from '../types';
@@ -12,10 +13,13 @@ const UNDO_LIMIT = 100;
 
 const TEMPLATE = `
 <div class="screen game-screen nono-screen">
-  <header class="game-header">
-    <button type="button" class="icon-btn" data-ref="back" aria-label="Назад">${ICONS.back}</button>
+  <header class="game-header game-header-wide">
+    <div class="header-actions header-left">
+      <button type="button" class="icon-btn" data-ref="back" aria-label="Назад">${ICONS.back}</button>
+      <button type="button" class="icon-btn" data-ref="help" aria-label="Как играть" hidden>${ICONS.help}</button>
+    </div>
     <div class="game-title brand-title">Котограммы</div>
-    <span></span>
+    <div class="header-actions"></div>
   </header>
 
   <div class="nono-gallery" data-ref="gallery">
@@ -93,6 +97,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   const r = <E extends HTMLElement = HTMLElement>(name: string) => ref<E>(root, name);
   const ui = {
     back: r<HTMLButtonElement>('back'),
+    help: r<HTMLButtonElement>('help'),
     gallery: r('gallery'),
     gallerySub: r('gallerySub'),
     galleryGrid: r('galleryGrid'),
@@ -114,7 +119,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     nextPicture: r<HTMLButtonElement>('nextPicture'),
   };
   const { platform, storage } = ctx;
-  if (platform.hasNativeBack) ui.back.style.visibility = 'hidden';
+  if (platform.hasNativeBack) ui.back.hidden = true;
 
   let progress: NonogramProgress = freshProgress();
   let picture: Picture | null = null;
@@ -131,10 +136,23 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   let destroyed = false;
   let toastTimer = 0;
   let revealTimer = 0;
+  /** Обучение и «крючок», через который шаг узнаёт об изменениях на поле. */
+  let stopCoach: (() => void) | null = null;
+  let changeHook: (() => void) | null = null;
+
+  /** Закончить обучение (вышли из картинки, разгадали её) — второй раз само не всплывёт. */
+  function endCoach(): void {
+    if (!stopCoach) return;
+    stopCoach();
+    stopCoach = null;
+    ctx.markTutorialSeen();
+  }
 
   // ---------- Галерея ----------
 
   function showGallery(): void {
+    endCoach();
+    ui.help.hidden = true;
     picture = null;
     ui.play.hidden = true;
     ui.reveal.hidden = true;
@@ -190,10 +208,65 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     ui.pictureSize.textContent = `${size}×${size}`;
     platform.setBackHandler(showGallery);
     platform.haptic('tap');
+    ui.help.hidden = solved;
     buildBoard();
     layout();
     renderAll();
     if (solved) showRevealed(false);
+    // Новичку — обучение на первой картинке (один раз)
+    if (!solved && progress.solved.length === 0) {
+      void ctx.tutorialSeen().then((seen) => {
+        if (!seen && !destroyed && picture === p) startTutorial();
+      });
+    }
+  }
+
+  function startTutorial(): void {
+    if (!picture || solved) return;
+    stopCoach?.();
+    hideToast();
+    mode = 'fill';
+    renderControls();
+    // Линия, закрашенная целиком (одно число во всю длину), — лучший первый ход
+    const rowIndex = clues.rows.findIndex((c) => c.length === 1 && c[0] === size);
+    const colIndex = clues.cols.findIndex((c) => c.length === 1 && c[0] === size);
+    const line =
+      rowIndex >= 0
+        ? { where: `В строке ${rowIndex + 1}`, clue: rowClueEls[rowIndex], cells: rowCells(size, rowIndex) }
+        : colIndex >= 0
+          ? { where: `В столбце ${colIndex + 1}`, clue: colClueEls[colIndex], cells: colCells(size, colIndex) }
+          : null;
+
+    const steps: CoachStep[] = [
+      {
+        text: 'Числа сверху и слева — длины закрашенных отрезков в столбце или строке, по порядку. Между отрезками всегда есть хотя бы одна пустая клетка.',
+        target: () => unionRect(ui.nono.querySelector('.nono-cols'), ui.nono.querySelector('.nono-rows')),
+      },
+    ];
+    if (line && !line.clue.classList.contains('done')) {
+      steps.push({
+        text: `${line.where} одно число ${size} — линия закрашена целиком. Проведи по ней пальцем от края до края.`,
+        target: () => unionRect(line.clue, cells[line.cells[0]], cells[line.cells[line.cells.length - 1]]),
+        waitFor: (done) => {
+          changeHook = () => line.clue.classList.contains('done') && done();
+          return () => (changeHook = null);
+        },
+      });
+    }
+    steps.push(
+      {
+        text: 'Клетки, где точно пусто, отмечай крестиком — переключи режим здесь. Так легче не запутаться.',
+        target: () => ui.modeSwitch,
+      },
+      {
+        text: 'Когда все числа сойдутся, картинка оживёт в цвете. Застрял — «Подсказка» откроет одну клетку и объяснит почему.',
+        target: () => ui.hint,
+      },
+    );
+    stopCoach = startCoach(steps, () => {
+      stopCoach = null;
+      ctx.markTutorialSeen();
+    });
   }
 
   function buildBoard(): void {
@@ -367,6 +440,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
 
   function afterChange(): void {
     if (!picture) return;
+    changeHook?.();
     if (marks.every((m, i) => (m === 1) === solution[i])) {
       win();
       return;
@@ -457,8 +531,10 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
 
   function win(): void {
     if (!picture) return;
+    endCoach();
     const p = picture;
     solved = true;
+    ui.help.hidden = true;
     stroke = null;
     hideToast();
     if (!progress.solved.includes(p.id)) progress.solved.push(p.id);
@@ -492,6 +568,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   // ---------- События ----------
 
   ui.back.addEventListener('click', () => (picture ? showGallery() : ctx.exit()));
+  ui.help.addEventListener('click', startTutorial);
   ui.modeSwitch.addEventListener('click', (e) => {
     const button = (e.target as HTMLElement).closest<HTMLElement>('[data-mode]');
     if (!button) return;
@@ -535,6 +612,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   return {
     destroy() {
       destroyed = true;
+      stopCoach?.();
       observer.disconnect();
       window.clearTimeout(toastTimer);
       window.clearTimeout(revealTimer);

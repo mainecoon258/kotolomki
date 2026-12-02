@@ -1,3 +1,4 @@
+import { startCoach, unionRect, type CoachStep } from '../../shell/coach';
 import { fitSquare, ref } from '../../shell/dom';
 import { ICONS } from '../../shell/icons';
 import type { GameContext, GameInfo, GameInstance } from '../types';
@@ -46,7 +47,10 @@ type Status = 'idle' | 'playing' | 'won' | 'lost';
 const TEMPLATE = `
 <div class="screen game-screen sudoku-screen">
   <header class="game-header game-header-wide">
-    <button type="button" class="icon-btn" data-ref="back" aria-label="В меню">${ICONS.back}</button>
+    <div class="header-actions header-left">
+      <button type="button" class="icon-btn" data-ref="back" aria-label="В меню">${ICONS.back}</button>
+      <button type="button" class="icon-btn" data-ref="help" aria-label="Как играть">${ICONS.help}</button>
+    </div>
     <div class="game-title brand-title">Судоку</div>
     <div class="header-actions">
       <button type="button" class="icon-btn" data-ref="statsOpen" aria-label="Статистика">${ICONS.chart}</button>
@@ -245,6 +249,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   const r = <E extends HTMLElement = HTMLElement>(name: string) => ref<E>(root, name);
   const ui = {
     back: r<HTMLButtonElement>('back'),
+    help: r<HTMLButtonElement>('help'),
     newGame: r<HTMLButtonElement>('newGame'),
     diffName: r('diffName'),
     puzzleNo: r('puzzleNo'),
@@ -288,7 +293,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     pickerStats: r<HTMLButtonElement>('pickerStats'),
   };
   const { platform, storage } = ctx;
-  if (platform.hasNativeBack) ui.back.style.visibility = 'hidden';
+  if (platform.hasNativeBack) ui.back.hidden = true;
 
   // Поле: 9 квадратов 3×3, в каждом по 9 клеток
   const cells: HTMLElement[] = new Array(CELLS);
@@ -336,6 +341,11 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   let hintView: { hint: Hint; stage: 1 | 2; step: number } | null = null;
   let statsFilter: StatsFilter = 'all';
   let shareText = '';
+  /** Обучение и «крючки», через которые шаги узнают о действиях игрока. */
+  let stopCoach: (() => void) | null = null;
+  let tutorialOffered = false;
+  let selectHook: ((index: number) => void) | null = null;
+  let digitHook: ((index: number, digit: number) => void) | null = null;
   let busy = false;
   let destroyed = false;
   let saveTimer = 0;
@@ -449,6 +459,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     } else {
       const placing = state.values[selected] !== digit;
       rules.placeDigit(state, selected, digit);
+      if (placing) digitHook?.(selected, digit);
       if (placing && mode !== 'off' && digit !== state.solution[selected]) {
         mistakes++;
         stats().mistakes++;
@@ -501,6 +512,70 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     if (!state || status !== 'playing') return;
     selected = index;
     render();
+    selectHook?.(index);
+  }
+
+  // ---------- Обучение ----------
+
+  function startTutorial(): void {
+    if (!state || status !== 'playing') return;
+    closeHint();
+    stopCoach?.();
+    notesMode = false;
+    render();
+    // Клетка для первого хода — та, что подсказала бы логика: в неё точно ставится одна цифра
+    const hint = findHint(state, -1);
+    const first = hint?.kind === 'logic' ? hint : null;
+    const steps: CoachStep[] = [
+      {
+        text: 'Заполни поле цифрами от 1 до 9 так, чтобы они не повторялись ни в строке, ни в столбце, ни в квадрате 3×3.',
+        target: () => ui.board,
+      },
+    ];
+    if (first) {
+      steps.push(
+        {
+          text: 'Выбери подсвеченную клетку — коснись её.',
+          target: () => cells[first.cell],
+          waitFor: (done) => {
+            selectHook = (i) => i === first.cell && done();
+            return () => (selectHook = null);
+          },
+        },
+        {
+          // Объяснение — то же, что дала бы подсказка (если ход простой, в один шаг)
+          text: `${first.steps.length === 1 ? explainStep(first.steps[0]) : `Сюда подходит ${first.digit}.`} Нажми ${first.digit} на панели внизу.`,
+          target: () => numButtons[first.digit],
+          waitFor: (done) => {
+            digitHook = (i, d) => i === first.cell && d === first.digit && done();
+            return () => (digitHook = null);
+          },
+        },
+      );
+    }
+    steps.push(
+      {
+        text: 'Не уверен? Включи «Заметки» и ставь маленькие цифры-кандидаты. «Авто» расставит все возможные сразу.',
+        target: () => unionRect(ui.notes, ui.auto),
+      },
+      {
+        text: 'Застрял — «Подсказка» покажет, где искать, и объяснит почему. Новая игра и сложность — кнопка «+» вверху.',
+        target: () => ui.hint,
+      },
+    );
+    stopCoach = startCoach(steps, () => {
+      stopCoach = null;
+      ctx.markTutorialSeen();
+    });
+  }
+
+  /** Новичку — обучение в первой партии (один раз). */
+  function maybeStartTutorial(): void {
+    if (tutorialOffered) return;
+    tutorialOffered = true;
+    void ctx.tutorialSeen().then((seen) => {
+      if (!seen && !destroyed && totalStats(progress).solved === 0) startTutorial();
+    });
   }
 
   function moveSelection(dRow: number, dCol: number): void {
@@ -620,6 +695,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     ui.diffName.textContent = DIFFICULTY_INFO[d].name;
     ui.puzzleNo.textContent = `№ ${n}`;
     render();
+    maybeStartTutorial();
   }
 
   function resetPlay(): void {
@@ -688,6 +764,11 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   }
 
   function win(): void {
+    if (stopCoach) {
+      stopCoach();
+      stopCoach = null;
+      ctx.markTutorialSeen();
+    }
     status = 'won';
     hintView = null;
     ui.hintSheet.hidden = true;
@@ -785,6 +866,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   ui.hintNext.addEventListener('click', advanceHint);
   ui.hintClose.addEventListener('click', closeHint);
   ui.newGame.addEventListener('click', openPicker);
+  ui.help.addEventListener('click', startTutorial);
   ui.statsOpen.addEventListener('click', openStats);
   ui.pickerStats.addEventListener('click', openStats);
   ui.statsClose.addEventListener('click', () => {
@@ -887,6 +969,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     destroy() {
       if (state && status === 'playing') saveNow();
       destroyed = true;
+      stopCoach?.();
       window.clearInterval(timerId);
       window.clearTimeout(saveTimer);
       window.clearTimeout(winTimer);

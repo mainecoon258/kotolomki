@@ -33,6 +33,16 @@ async function main(): Promise<void> {
     if (result === 'copied') showToast('Текст и ссылка скопированы — вставь их в чат');
   }
 
+  // Какие обучения игрок уже прошёл — общий список на весь сборник
+  const TUTORIALS_KEY = 'tutorials_v1';
+  const tutorials: Promise<Set<string>> = base
+    .load(TUTORIALS_KEY)
+    .then((raw) => {
+      const ids: unknown = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []);
+    })
+    .catch(() => new Set<string>());
+
   let current: GameInstance | null = null;
 
   function closeCurrent(): void {
@@ -66,6 +76,12 @@ async function main(): Promise<void> {
       storage: gameStorage(platform, game.id),
       exit: showMenu,
       share: (text) => void share(text),
+      tutorialSeen: async () => (await tutorials).has(game.id),
+      markTutorialSeen: () =>
+        void tutorials.then((seen) => {
+          seen.add(game.id);
+          return base.save(TUTORIALS_KEY, JSON.stringify([...seen]));
+        }),
     });
   }
 
