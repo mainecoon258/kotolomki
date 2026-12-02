@@ -1,4 +1,4 @@
-import { CELLS, PEERS } from './grid';
+import { ALL_DIGITS, CELLS, PEERS } from './grid';
 
 /** Текущая партия. Все массивы — по 81 элементу. */
 export interface SudokuState {
@@ -37,6 +37,16 @@ export function toggleNote(s: SudokuState, i: number, digit: number): void {
   if (isGiven(s, i)) return;
   s.values[i] = 0;
   s.notes[i] ^= 1 << digit;
+}
+
+/** Автозаметки: в каждую пустую клетку — все цифры, которых ещё нет в её строке, столбце и квадрате. */
+export function autoNotes(s: SudokuState): void {
+  for (let i = 0; i < CELLS; i++) {
+    if (s.values[i]) continue;
+    let used = 0;
+    for (const p of PEERS[i]) if (s.values[p]) used |= 1 << s.values[p];
+    s.notes[i] = ALL_DIGITS & ~used;
+  }
 }
 
 export function erase(s: SudokuState, i: number): void {

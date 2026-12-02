@@ -1,9 +1,20 @@
 import type { GameStorage } from '../types';
-import { DIFFICULTIES, type Difficulty } from './generator';
+import { DIFFICULTIES, GENERATOR_VERSION, type Difficulty } from './generator';
 import { CELLS } from './grid';
+
+/**
+ * Проверка ошибок:
+ * off   — как на бумаге, подсвечиваются только повторы в строке/столбце/квадрате;
+ * show  — неверная цифра сразу краснеет;
+ * limit — неверная цифра краснеет, третья ошибка — проигрыш.
+ */
+export const MISTAKE_MODES = ['off', 'show', 'limit'] as const;
+export type MistakeMode = (typeof MISTAKE_MODES)[number];
 
 /** Незаконченная партия — чтобы продолжить с того же места. Задачу заново создаём по номеру. */
 export interface SavedGame {
+  /** Версия генератора: с другой версией по этому номеру получится другая задача. */
+  gen: number;
   difficulty: Difficulty;
   number: number;
   /** 81 символ: цифры на поле, 0 — пусто. */
@@ -12,21 +23,33 @@ export interface SavedGame {
   notes: string;
   time: number;
   hints: number;
+  mode: MistakeMode;
+  mistakes: number;
 }
 
 export interface SudokuProgress {
+  version: 2;
   /** Номер следующей задачи для каждой сложности. */
   next: Record<Difficulty, number>;
   solved: Record<Difficulty, number>;
-  /** Лучшее время в секундах. */
+  /** Лучшее время в секундах (только без подсказок). */
   bestTime: Partial<Record<Difficulty, number>>;
   current: SavedGame | null;
+  settings: { mistakeMode: MistakeMode };
 }
 
-const perDifficulty = (value: number) => ({ easy: value, medium: value, hard: value });
+const perDifficulty = (value: number) =>
+  Object.fromEntries(DIFFICULTIES.map((d) => [d, value])) as Record<Difficulty, number>;
 
 export function freshProgress(): SudokuProgress {
-  return { next: perDifficulty(1), solved: perDifficulty(0), bestTime: {}, current: null };
+  return {
+    version: 2,
+    next: perDifficulty(1),
+    solved: perDifficulty(0),
+    bestTime: {},
+    current: null,
+    settings: { mistakeMode: 'show' },
+  };
 }
 
 const isCount = (v: unknown, min: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min;
@@ -36,14 +59,21 @@ export async function loadProgress(storage: GameStorage): Promise<SudokuProgress
   try {
     const raw = await storage.load();
     if (!raw) return progress;
-    const data = JSON.parse(raw) as Partial<SudokuProgress>;
+    const data = JSON.parse(raw) as Partial<Omit<SudokuProgress, 'version'>> & { version?: number };
     for (const d of DIFFICULTIES) {
       if (isCount(data.next?.[d], 1)) progress.next[d] = data.next[d];
       if (isCount(data.solved?.[d], 0)) progress.solved[d] = data.solved[d];
-      const best = data.bestTime?.[d];
-      if (isCount(best, 1)) progress.bestTime[d] = best;
     }
-    progress.current = validSavedGame(data.current);
+    // В первой версии сложность считалась по-другому — старые рекорды и партию не переносим
+    if (data.version === 2) {
+      for (const d of DIFFICULTIES) {
+        const best = data.bestTime?.[d];
+        if (isCount(best, 1)) progress.bestTime[d] = best;
+      }
+      progress.current = validSavedGame(data.current);
+      const mode = data.settings?.mistakeMode;
+      if (MISTAKE_MODES.includes(mode as MistakeMode)) progress.settings.mistakeMode = mode as MistakeMode;
+    }
   } catch {
     // повреждённое сохранение — начинаем с чистого листа
   }
@@ -58,10 +88,13 @@ function validSavedGame(game: unknown): SavedGame | null {
   if (!game || typeof game !== 'object') return null;
   const g = game as Partial<SavedGame>;
   const ok =
+    g.gen === GENERATOR_VERSION &&
     DIFFICULTIES.includes(g.difficulty as Difficulty) &&
     isCount(g.number, 1) &&
     isCount(g.time, 0) &&
     isCount(g.hints, 0) &&
+    isCount(g.mistakes, 0) &&
+    MISTAKE_MODES.includes(g.mode as MistakeMode) &&
     typeof g.values === 'string' &&
     decodeValues(g.values) !== null &&
     typeof g.notes === 'string' &&

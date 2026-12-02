@@ -24,6 +24,33 @@ export const PEERS: readonly (readonly number[])[] = Array.from({ length: CELLS 
   return peers;
 });
 
+/**
+ * 27 групп, в каждой цифры 1–9 не повторяются: 0–8 — строки, 9–17 — столбцы, 18–26 — квадраты 3×3.
+ * Внутри строки клетки идут слева направо, внутри столбца — сверху вниз.
+ */
+export const UNITS: readonly (readonly number[])[] = [
+  ...Array.from({ length: 9 }, (_, r) => Array.from({ length: 9 }, (_, c) => r * 9 + c)),
+  ...Array.from({ length: 9 }, (_, c) => Array.from({ length: 9 }, (_, r) => r * 9 + c)),
+  ...Array.from({ length: 9 }, (_, b) =>
+    Array.from({ length: 9 }, (_, k) => (Math.floor(b / 3) * 3 + Math.floor(k / 3)) * 9 + (b % 3) * 3 + (k % 3)),
+  ),
+];
+
+/** Три группы клетки: её строка, столбец и квадрат. */
+export const UNITS_OF: readonly (readonly number[])[] = Array.from({ length: CELLS }, (_, i) => [
+  ROW_OF[i],
+  9 + COL_OF[i],
+  18 + BOX_OF[i],
+]);
+
+/** Название группы для подсказок: «в строке 3» (form = 'in') или «строки 3» (form = 'of'). */
+export function unitLabel(unit: number, form: 'in' | 'of'): string {
+  const n = (unit % 9) + 1;
+  if (unit < 9) return form === 'in' ? `в строке ${n}` : `строки ${n}`;
+  if (unit < 18) return form === 'in' ? `в столбце ${n}` : `столбца ${n}`;
+  return form === 'in' ? `в квадрате ${n}` : `квадрата ${n}`;
+}
+
 export function isPeer(a: number, b: number): boolean {
   return a !== b && (ROW_OF[a] === ROW_OF[b] || COL_OF[a] === COL_OF[b] || BOX_OF[a] === BOX_OF[b]);
 }
@@ -32,4 +59,14 @@ export function bitCount(mask: number): number {
   let count = 0;
   for (let m = mask; m; m &= m - 1) count++;
   return count;
+}
+
+/** Младшая цифра в маске. */
+export const firstDigit = (mask: number) => 31 - Math.clz32(mask & -mask);
+
+/** Все цифры маски по возрастанию. */
+export function digitsOf(mask: number): number[] {
+  const digits: number[] = [];
+  for (let d = 1; d <= 9; d++) if (mask & (1 << d)) digits.push(d);
+  return digits;
 }

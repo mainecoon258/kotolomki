@@ -1,16 +1,32 @@
 import { mulberry32, type Rng } from '../../lib/rng';
 import { ALL_DIGITS, BOX_OF, CELLS, COL_OF, ROW_OF, bitCount } from './grid';
-
-export const DIFFICULTIES = ['easy', 'medium', 'hard'] as const;
-export type Difficulty = (typeof DIFFICULTIES)[number];
+import { grade } from './solver';
 
 /**
- * Сколько цифр оставить открытыми. Чем меньше — тем сложнее.
- * Для «сложного» это нижняя цель: генератор убирает цифры, пока решение остаётся единственным.
+ * Версия генератора. Меняется, когда те же номер и сложность начинают давать другую задачу, —
+ * тогда сохранённые партии старой версии продолжить нельзя.
  */
-export const CLUES: Record<Difficulty, number> = { easy: 40, medium: 32, hard: 25 };
+export const GENERATOR_VERSION = 2;
 
-const DIFFICULTY_SALT: Record<Difficulty, number> = { easy: 0x51ed270b, medium: 0x2f6b9a13, hard: 0x7c3e8d45 };
+export const DIFFICULTIES = ['beginner', 'easy', 'medium', 'hard', 'expert'] as const;
+export type Difficulty = (typeof DIFFICULTIES)[number];
+
+/** Уровень приёмов, которые понадобятся (см. solver.ts). */
+export const LEVEL_OF: Record<Difficulty, number> = { beginner: 1, easy: 2, medium: 3, hard: 4, expert: 5 };
+
+/** Меньше этого числа открытых цифр не опускаемся — простым уровням не нужна «пустыня». */
+const CLUE_FLOOR: Record<Difficulty, number> = { beginner: 38, easy: 31, medium: 17, hard: 17, expert: 17 };
+
+/** Сколько раз пробуем получить задачу ровно нужного уровня. */
+const MAX_ATTEMPTS = 60;
+
+const DIFFICULTY_SALT: Record<Difficulty, number> = {
+  beginner: 0x3a5c1e77,
+  easy: 0x51ed270b,
+  medium: 0x2f6b9a13,
+  hard: 0x7c3e8d45,
+  expert: 0x16f0a9cb,
+};
 
 /** Зерно задачи: задача «Средний №7» одинакова у всех игроков. */
 export function seedFor(difficulty: Difficulty, number: number): number {
@@ -22,24 +38,39 @@ export interface SudokuPuzzle {
   puzzle: number[];
   /** Полностью заполненное решение. */
   solution: number[];
+  /** Настоящий уровень задачи по приёмам (обычно равен уровню сложности). */
+  level: number;
 }
 
+/**
+ * Берём случайную решённую сетку и убираем цифры, пока задача остаётся решаемой приёмами
+ * не сложнее нужного уровня. Если в итоге она вышла проще — пробуем снова с новой сеткой.
+ */
 export function generateSudoku(difficulty: Difficulty, number: number): SudokuPuzzle {
   const rng = mulberry32(seedFor(difficulty, number));
+  const target = LEVEL_OF[difficulty];
+  let best: SudokuPuzzle | null = null;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const candidate = carve(rng, target, CLUE_FLOOR[difficulty]);
+    if (candidate.level === target) return candidate;
+    if (!best || candidate.level > best.level) best = candidate;
+  }
+  return best!;
+}
+
+function carve(rng: Rng, maxLevel: number, minClues: number): SudokuPuzzle {
   const solution = randomSolvedGrid(rng);
   const puzzle = solution.slice();
-  const target = CLUES[difficulty];
-
-  // Убираем цифры в случайном порядке; если решение перестало быть единственным — возвращаем цифру
   let clues = CELLS;
   for (const i of shuffle(Array.from({ length: CELLS }, (_, k) => k), rng)) {
-    if (clues <= target) break;
+    if (clues <= minClues) break;
     const value = puzzle[i];
     puzzle[i] = 0;
-    if (countSolutions(puzzle, 2) === 1) clues--;
+    // grade решает задачу без угадывания — если решил, решение единственное
+    if (grade(puzzle, maxLevel) <= maxLevel) clues--;
     else puzzle[i] = value;
   }
-  return { puzzle, solution };
+  return { puzzle, solution, level: grade(puzzle) };
 }
 
 /**

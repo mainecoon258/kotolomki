@@ -1,9 +1,12 @@
 import { fitSquare, ref } from '../../shell/dom';
 import { ICONS } from '../../shell/icons';
 import type { GameContext, GameInfo, GameInstance } from '../types';
-import { DIFFICULTIES, generateSudoku, type Difficulty } from './generator';
-import { CELLS, COL_OF, ROW_OF, isPeer } from './grid';
+import { explainStep, techniqueName, whereText } from './explain';
+import { DIFFICULTIES, GENERATOR_VERSION, generateSudoku, type Difficulty } from './generator';
+import { CELLS, COL_OF, ROW_OF, UNITS, isPeer } from './grid';
+import { findHint, type Hint } from './hint';
 import {
+  MISTAKE_MODES,
   decodeNotes,
   decodeValues,
   encodeNotes,
@@ -11,15 +14,32 @@ import {
   freshProgress,
   loadProgress,
   saveProgress,
+  type MistakeMode,
   type SavedGame,
   type SudokuProgress,
 } from './progress';
 import * as rules from './state';
 
-const DIFFICULTY_NAME: Record<Difficulty, string> = { easy: 'Лёгкий', medium: 'Средний', hard: 'Сложный' };
+const DIFFICULTY_INFO: Record<Difficulty, { name: string; about: string }> = {
+  beginner: { name: 'Новичок', about: 'Только самые очевидные ходы' },
+  easy: { name: 'Лёгкий', about: 'Одиночки в строках и клетках' },
+  medium: { name: 'Средний', about: 'Указывающие и открытые пары' },
+  hard: { name: 'Сложный', about: 'Скрытые пары и тройки' },
+  expert: { name: 'Эксперт', about: 'X-крыло и XY-крыло' },
+};
+
+const MODE_INFO: Record<MistakeMode, { label: string; note: string }> = {
+  off: { label: 'Не проверять', note: 'Как на бумаге: краснеют только повторы в строке, столбце или квадрате.' },
+  show: { label: 'Подсвечивать', note: 'Неверная цифра сразу станет красной.' },
+  limit: { label: '3 ошибки', note: 'Неверная цифра краснеет, третья ошибка — проигрыш.' },
+};
+
+const MAX_MISTAKES = 3;
 const UNDO_LIMIT = 200;
 /** Как часто сохранять партию, пока идёт время (секунды). */
 const AUTOSAVE_EVERY = 15;
+
+type Status = 'idle' | 'playing' | 'won' | 'lost';
 
 const TEMPLATE = `
 <div class="screen game-screen sudoku-screen">
@@ -29,10 +49,14 @@ const TEMPLATE = `
     <button type="button" class="icon-btn" data-ref="newGame" aria-label="Новая игра">${ICONS.plus}</button>
   </header>
 
-  <div class="game-stats">
+  <div class="game-stats sudoku-stats">
     <div class="stat">
       <span class="stat-label" data-ref="diffName">Сложность</span>
       <span class="stat-value" data-ref="puzzleNo">–</span>
+    </div>
+    <div class="stat stat-center" data-ref="mistakesBox" hidden>
+      <span class="stat-label">Ошибки</span>
+      <span class="stat-value" data-ref="mistakes">0</span>
     </div>
     <div class="stat stat-right">
       <span class="stat-label">Время</span>
@@ -50,20 +74,42 @@ const TEMPLATE = `
     <button type="button" class="tool" data-ref="notes">
       ${ICONS.pencil}<span>Заметки</span><span class="tool-badge" data-ref="notesBadge">ВЫКЛ</span>
     </button>
+    <button type="button" class="tool" data-ref="auto">${ICONS.grid}<span>Авто</span></button>
     <button type="button" class="tool" data-ref="hint">${ICONS.bulb}<span>Подсказка</span></button>
   </div>
 
   <div class="numpad" data-ref="numpad"></div>
 
+  <div class="hint-sheet" data-ref="hintSheet" hidden>
+    <div class="hint-title">${ICONS.bulb}<span>Подсказка</span></div>
+    <div class="hint-text" data-ref="hintText"></div>
+    <div class="hint-actions">
+      <button type="button" class="btn" data-ref="hintClose">Закрыть</button>
+      <button type="button" class="btn primary" data-ref="hintNext">Подробнее</button>
+    </div>
+  </div>
+
   <div class="overlay" data-ref="picker" hidden>
-    <div class="card">
+    <div class="card picker-card">
       <h2>Новая игра</h2>
-      <p>Выбери сложность</p>
-      ${DIFFICULTIES.map(
-        (d) => `<button type="button" class="btn choice" data-diff="${d}">
-          <span>${DIFFICULTY_NAME[d]}</span><small data-ref="count-${d}"></small>
-        </button>`,
-      ).join('')}
+      <div class="choices">
+        ${DIFFICULTIES.map(
+          (d) => `<button type="button" class="choice" data-diff="${d}">
+            <span class="choice-main">
+              <span class="choice-name">${DIFFICULTY_INFO[d].name}</span>
+              <span class="choice-about">${DIFFICULTY_INFO[d].about}</span>
+            </span>
+            <small data-ref="count-${d}"></small>
+          </button>`,
+        ).join('')}
+      </div>
+      <div class="setting">
+        <div class="setting-label">Проверка ошибок</div>
+        <div class="segmented" data-ref="modeSwitch">
+          ${MISTAKE_MODES.map((m) => `<button type="button" data-mode="${m}">${MODE_INFO[m].label}</button>`).join('')}
+        </div>
+        <p class="setting-note" data-ref="modeNote"></p>
+      </div>
       <button type="button" class="btn link" data-ref="pickerCancel">Продолжить текущую</button>
     </div>
   </div>
@@ -75,8 +121,23 @@ const TEMPLATE = `
       <p class="win-record" data-ref="winRecord" hidden>Новый рекорд!</p>
       <button type="button" class="btn primary" data-ref="next">Следующее</button>
       <button type="button" class="btn link" data-ref="otherDifficulty">Другая сложность</button>
-      <button type="button" class="btn link" data-ref="toMenu">В меню</button>
+      <button type="button" class="btn link" data-ref="winMenu">В меню</button>
     </div>
+  </div>
+
+  <div class="overlay" data-ref="lost" hidden>
+    <div class="card">
+      <h2>Три ошибки</h2>
+      <p>Партия окончена. Попробуешь эту задачу ещё раз?</p>
+      <button type="button" class="btn primary" data-ref="retry">Начать заново</button>
+      <button type="button" class="btn link" data-ref="lostNew">Другая задача</button>
+      <button type="button" class="btn link" data-ref="lostMenu">В меню</button>
+    </div>
+  </div>
+
+  <div class="overlay loading" data-ref="loading" hidden>
+    <div class="spinner"></div>
+    <p>Создаю задачу…</p>
   </div>
 </div>`;
 
@@ -92,30 +153,48 @@ function notesHtml(mask: number): string {
   return `${html}</div>`;
 }
 
+/** Дать браузеру нарисовать «Создаю задачу…», прежде чем занять его генерацией. */
+const letPaint = () => new Promise<void>((resolve) => setTimeout(resolve, 50));
+
 function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   root.innerHTML = TEMPLATE;
+  const r = <E extends HTMLElement = HTMLElement>(name: string) => ref<E>(root, name);
   const ui = {
-    back: ref<HTMLButtonElement>(root, 'back'),
-    newGame: ref<HTMLButtonElement>(root, 'newGame'),
-    diffName: ref(root, 'diffName'),
-    puzzleNo: ref(root, 'puzzleNo'),
-    timer: ref(root, 'timer'),
-    boardWrap: ref(root, 'boardWrap'),
-    board: ref(root, 'board'),
-    undo: ref<HTMLButtonElement>(root, 'undo'),
-    erase: ref<HTMLButtonElement>(root, 'erase'),
-    notes: ref<HTMLButtonElement>(root, 'notes'),
-    notesBadge: ref(root, 'notesBadge'),
-    hint: ref<HTMLButtonElement>(root, 'hint'),
-    numpad: ref(root, 'numpad'),
-    picker: ref(root, 'picker'),
-    pickerCancel: ref<HTMLButtonElement>(root, 'pickerCancel'),
-    win: ref(root, 'win'),
-    winStats: ref(root, 'winStats'),
-    winRecord: ref(root, 'winRecord'),
-    next: ref<HTMLButtonElement>(root, 'next'),
-    otherDifficulty: ref<HTMLButtonElement>(root, 'otherDifficulty'),
-    toMenu: ref<HTMLButtonElement>(root, 'toMenu'),
+    back: r<HTMLButtonElement>('back'),
+    newGame: r<HTMLButtonElement>('newGame'),
+    diffName: r('diffName'),
+    puzzleNo: r('puzzleNo'),
+    mistakesBox: r('mistakesBox'),
+    mistakes: r('mistakes'),
+    timer: r('timer'),
+    boardWrap: r('boardWrap'),
+    board: r('board'),
+    undo: r<HTMLButtonElement>('undo'),
+    erase: r<HTMLButtonElement>('erase'),
+    notes: r<HTMLButtonElement>('notes'),
+    notesBadge: r('notesBadge'),
+    auto: r<HTMLButtonElement>('auto'),
+    hint: r<HTMLButtonElement>('hint'),
+    numpad: r('numpad'),
+    hintSheet: r('hintSheet'),
+    hintText: r('hintText'),
+    hintClose: r<HTMLButtonElement>('hintClose'),
+    hintNext: r<HTMLButtonElement>('hintNext'),
+    picker: r('picker'),
+    modeSwitch: r('modeSwitch'),
+    modeNote: r('modeNote'),
+    pickerCancel: r<HTMLButtonElement>('pickerCancel'),
+    win: r('win'),
+    winStats: r('winStats'),
+    winRecord: r('winRecord'),
+    next: r<HTMLButtonElement>('next'),
+    otherDifficulty: r<HTMLButtonElement>('otherDifficulty'),
+    winMenu: r<HTMLButtonElement>('winMenu'),
+    lost: r('lost'),
+    retry: r<HTMLButtonElement>('retry'),
+    lostNew: r<HTMLButtonElement>('lostNew'),
+    lostMenu: r<HTMLButtonElement>('lostMenu'),
+    loading: r('loading'),
   };
   const { platform, storage } = ctx;
   if (platform.hasNativeBack) ui.back.style.visibility = 'hidden';
@@ -125,14 +204,11 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   for (let box = 0; box < 9; box++) {
     const boxEl = document.createElement('div');
     boxEl.className = 'sbox';
-    for (let k = 0; k < 9; k++) {
-      const row = Math.floor(box / 3) * 3 + Math.floor(k / 3);
-      const col = (box % 3) * 3 + (k % 3);
-      const index = row * 9 + col;
+    for (const index of UNITS[18 + box]) {
       const cell = document.createElement('div');
       cell.className = 'scell';
       cell.dataset.index = String(index);
-      cell.style.setProperty('--wave', String(row + col));
+      cell.style.setProperty('--wave', String(ROW_OF[index] + COL_OF[index]));
       boxEl.append(cell);
       cells[index] = cell;
     }
@@ -155,39 +231,79 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
 
   let progress: SudokuProgress = freshProgress();
   let state: rules.SudokuState | null = null;
+  let status: Status = 'idle';
   let difficulty: Difficulty = 'easy';
   let number = 1;
+  let mode: MistakeMode = 'show';
+  let mistakes = 0;
   let selected = -1;
   let notesMode = false;
-  let solved = false;
   let elapsed = 0;
   let hints = 0;
   let undoStack: { values: number[]; notes: number[] }[] = [];
+  /** Открытая подсказка: stage 1 — «где искать», stage 2 — объяснение по шагам цепочки (step). */
+  let hintView: { hint: Hint; stage: 1 | 2; step: number } | null = null;
+  let busy = false;
   let destroyed = false;
   let saveTimer = 0;
   let winTimer = 0;
 
-  const overlayOpen = () => !ui.picker.hidden || !ui.win.hidden;
+  const overlayOpen = () => !ui.picker.hidden || !ui.win.hidden || !ui.lost.hidden || !ui.loading.hidden;
+  const isWrong = (s: rules.SudokuState, i: number) =>
+    s.values[i] !== 0 && !rules.isGiven(s, i) && s.values[i] !== s.solution[i];
+
+  // ---------- Отрисовка ----------
+
+  /** Какие клетки подсветить для открытой подсказки. */
+  function hintMarks() {
+    const marks = { unit: new Set<number>(), pattern: new Set<number>(), elim: new Set<number>(), target: -1 };
+    if (!hintView) return marks;
+    const { hint, stage } = hintView;
+    if (hint.kind !== 'logic') {
+      marks.target = hint.cell;
+      return marks;
+    }
+    const final = hint.steps[hint.steps.length - 1];
+    if (stage === 1) {
+      if (final.technique === 'nakedSingle') marks.target = hint.cell;
+      else for (const c of UNITS[final.units[0]]) marks.unit.add(c);
+      return marks;
+    }
+    // Подсвечиваем только текущий шаг цепочки, чтобы было видно, о чём речь
+    const step = hint.steps[hintView.step];
+    for (const u of step.units) for (const c of UNITS[u]) marks.unit.add(c);
+    for (const c of step.pattern) marks.pattern.add(c);
+    for (const e of step.eliminate) marks.elim.add(e.cell);
+    if (step === final) marks.target = hint.cell;
+    return marks;
+  }
 
   function render(): void {
     const s = state;
     if (!s) return;
     const bad = rules.conflicts(s.values);
-    const focus = selected >= 0 ? s.values[selected] : 0;
+    const marks = hintMarks();
+    const showSelection = !hintView && status === 'playing';
+    const focus = showSelection && selected >= 0 ? s.values[selected] : 0;
     for (let i = 0; i < CELLS; i++) {
       const v = s.values[i];
-      const cell = cells[i];
-      cell.classList.toggle('given', rules.isGiven(s, i));
-      cell.classList.toggle('selected', i === selected);
-      cell.classList.toggle('peer', selected >= 0 && isPeer(selected, i));
-      cell.classList.toggle('same', focus !== 0 && v === focus && i !== selected);
-      cell.classList.toggle('conflict', bad[i]);
+      const cl = cells[i].classList;
+      cl.toggle('given', rules.isGiven(s, i));
+      cl.toggle('selected', showSelection && i === selected);
+      cl.toggle('peer', showSelection && selected >= 0 && isPeer(selected, i));
+      cl.toggle('same', focus !== 0 && v === focus && i !== selected);
+      cl.toggle('conflict', bad[i]);
+      cl.toggle('wrong', mode !== 'off' && isWrong(s, i));
+      cl.toggle('hint-unit', marks.unit.has(i));
+      cl.toggle('hint-pattern', marks.pattern.has(i));
+      cl.toggle('hint-elim', marks.elim.has(i));
+      cl.toggle('hint-target', marks.target === i);
       // Перерисовываем содержимое, только если оно поменялось
       const key = v ? `v${v}` : `n${s.notes[i]}`;
-      if (cell.dataset.key !== key) {
-        cell.dataset.key = key;
-        if (v) cell.textContent = String(v);
-        else cell.innerHTML = s.notes[i] ? notesHtml(s.notes[i]) : '';
+      if (cells[i].dataset.key !== key) {
+        cells[i].dataset.key = key;
+        if (v) cells[i].textContent = String(v);
+        else cells[i].innerHTML = s.notes[i] ? notesHtml(s.notes[i]) : '';
       }
     }
 
@@ -200,8 +316,13 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
 
     ui.notes.classList.toggle('active', notesMode);
     ui.notesBadge.textContent = notesMode ? 'ВКЛ' : 'ВЫКЛ';
-    ui.undo.disabled = solved || undoStack.length === 0;
+    ui.hint.classList.toggle('active', hintView !== null);
+    ui.undo.disabled = status !== 'playing' || undoStack.length === 0;
+    ui.mistakesBox.hidden = mode === 'off';
+    ui.mistakes.textContent = mode === 'limit' ? `${mistakes}/${MAX_MISTAKES}` : String(mistakes);
   }
+
+  // ---------- Ходы ----------
 
   function snapshot(): void {
     if (!state) return;
@@ -217,23 +338,36 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
       win();
       return;
     }
-    const conflict = selected >= 0 && state.values[selected] !== 0 && rules.conflicts(state.values)[selected];
-    platform.haptic(conflict ? 'error' : 'tap');
+    const v = selected >= 0 ? state.values[selected] : 0;
+    const bad = v !== 0 && (rules.conflicts(state.values)[selected] || (mode !== 'off' && isWrong(state, selected)));
+    platform.haptic(bad ? 'error' : 'tap');
   }
 
-  function canEdit(): boolean {
-    return !!state && !solved && selected >= 0 && !rules.isGiven(state, selected);
-  }
+  const canEdit = () => !!state && status === 'playing' && selected >= 0 && !rules.isGiven(state, selected);
 
   function enterDigit(digit: number): void {
+    closeHint();
     if (!canEdit() || !state) return;
     snapshot();
-    if (notesMode) rules.toggleNote(state, selected, digit);
-    else rules.placeDigit(state, selected, digit);
+    if (notesMode) {
+      rules.toggleNote(state, selected, digit);
+    } else {
+      const placing = state.values[selected] !== digit;
+      rules.placeDigit(state, selected, digit);
+      if (placing && mode !== 'off' && digit !== state.solution[selected]) {
+        mistakes++;
+        if (mode === 'limit' && mistakes >= MAX_MISTAKES) {
+          render();
+          lose();
+          return;
+        }
+      }
+    }
     afterMove();
   }
 
   function eraseSelected(): void {
+    closeHint();
     if (!canEdit() || !state) return;
     if (!state.values[selected] && !state.notes[selected]) return;
     snapshot();
@@ -242,23 +376,23 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   }
 
   function undo(): void {
+    closeHint();
     const last = undoStack.pop();
-    if (!state || solved || !last) return;
+    if (!state || status !== 'playing' || !last) return;
     state.values = last.values;
     state.notes = last.notes;
     render();
     scheduleSave();
   }
 
-  function useHint(): void {
-    if (!state || solved) return;
-    const target = rules.hintTarget(state, selected);
-    if (target < 0) return;
+  function fillNotes(): void {
+    closeHint();
+    if (!state || status !== 'playing') return;
     snapshot();
-    hints++;
-    selected = target;
-    rules.placeDigit(state, target, state.solution[target]);
-    afterMove();
+    rules.autoNotes(state);
+    render();
+    scheduleSave();
+    platform.haptic('tap');
   }
 
   function toggleNotes(): void {
@@ -267,7 +401,8 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   }
 
   function select(index: number): void {
-    if (!state || solved) return;
+    closeHint();
+    if (!state || status !== 'playing') return;
     selected = index;
     render();
   }
@@ -279,8 +414,97 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     select(row * 9 + col);
   }
 
-  function begin(d: Difficulty, n: number, saved: SavedGame | null): void {
+  // ---------- Подсказка: где искать → почему → поставить ----------
+
+  function openHint(): void {
+    if (!state || status !== 'playing') return;
+    if (hintView) return advanceHint();
+    const hint = findHint(state, selected);
+    if (!hint) return;
+    hints++;
+    hintView = { hint, stage: 1, step: 0 };
+    showHintSheet();
+    render();
+    scheduleSave();
+  }
+
+  function advanceHint(): void {
+    if (!hintView || !state) return;
+    const { hint } = hintView;
+    const lastStep = hint.kind === 'logic' ? hint.steps.length - 1 : 0;
+    if (hintView.stage === 1 || hintView.step < lastStep) {
+      if (hintView.stage === 1) hintView.stage = 2;
+      else hintView.step++;
+      showHintSheet();
+      render();
+      return;
+    }
+    closeHint();
+    snapshot();
+    selected = hint.cell;
+    if (hint.kind === 'error') rules.erase(state, hint.cell);
+    else rules.placeDigit(state, hint.cell, hint.digit);
+    afterMove();
+  }
+
+  function closeHint(): void {
+    if (!hintView) return;
+    hintView = null;
+    ui.hintSheet.hidden = true;
+    render();
+  }
+
+  function showHintSheet(): void {
+    if (!hintView) return;
+    const { hint, stage } = hintView;
+    let paragraphs: string[];
+    let action: string;
+    if (hint.kind === 'error') {
+      paragraphs = [
+        stage === 1
+          ? 'В отмеченной клетке стоит неверная цифра — из-за неё дальше не сойдётся.'
+          : 'Сотри её и продолжай: остальные цифры на поле верные.',
+      ];
+      action = stage === 1 ? 'Подробнее' : 'Стереть';
+    } else if (hint.kind === 'reveal') {
+      paragraphs = [
+        stage === 1
+          ? 'Дальше простыми приёмами не пройти — здесь нужен перебор вариантов.'
+          : `В отмеченной клетке стоит ${hint.digit}.`,
+      ];
+      action = stage === 1 ? 'Показать цифру' : `Поставить ${hint.digit}`;
+    } else if (stage === 1) {
+      const final = hint.steps[hint.steps.length - 1];
+      paragraphs = [whereText(final) + (hint.steps.length > 1 ? ' Но сначала придётся кое-что исключить.' : '')];
+      action = 'Подробнее';
+    } else {
+      const index = hintView.step;
+      const step = hint.steps[index];
+      const total = hint.steps.length;
+      const counter = total > 1 ? `Шаг ${index + 1} из ${total} · ` : '';
+      paragraphs = [`<b>${counter}${techniqueName(step)}.</b> ${explainStep(step)}`];
+      action = index < total - 1 ? 'Дальше' : `Поставить ${hint.digit}`;
+    }
+    ui.hintText.innerHTML = paragraphs.map((p) => `<p>${p}</p>`).join('');
+    ui.hintText.scrollTop = 0;
+    ui.hintNext.textContent = action;
+    ui.hintSheet.hidden = false;
+  }
+
+  // ---------- Партия ----------
+
+  async function begin(d: Difficulty, n: number, saved: SavedGame | null): Promise<void> {
+    busy = true;
+    ui.picker.hidden = true;
+    ui.win.hidden = true;
+    ui.lost.hidden = true;
+    ui.loading.hidden = false;
+    await letPaint();
     const { puzzle, solution } = generateSudoku(d, n);
+    ui.loading.hidden = true;
+    busy = false;
+    if (destroyed) return;
+
     const s = rules.createState(puzzle, solution);
     const savedValues = saved && decodeValues(saved.values);
     const savedNotes = saved && decodeNotes(saved.notes);
@@ -291,42 +515,66 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     state = s;
     difficulty = d;
     number = n;
+    mode = saved?.mode ?? progress.settings.mistakeMode;
+    mistakes = saved?.mistakes ?? 0;
     elapsed = saved?.time ?? 0;
     hints = saved?.hints ?? 0;
-    selected = -1;
-    notesMode = false;
-    solved = false;
-    undoStack = [];
-    window.clearTimeout(winTimer);
-    ui.board.classList.remove('solved');
-    ui.win.hidden = true;
-    ui.picker.hidden = true;
-    ui.diffName.textContent = DIFFICULTY_NAME[d];
+    resetPlay();
+    ui.diffName.textContent = DIFFICULTY_INFO[d].name;
     ui.puzzleNo.textContent = `№ ${n}`;
-    ui.timer.textContent = formatTime(elapsed);
     render();
   }
 
-  function startNew(d: Difficulty): void {
+  function resetPlay(): void {
+    status = 'playing';
+    selected = -1;
+    notesMode = false;
+    undoStack = [];
+    hintView = null;
+    ui.hintSheet.hidden = true;
+    window.clearTimeout(winTimer);
+    ui.board.classList.remove('solved');
+    ui.timer.textContent = formatTime(elapsed);
+  }
+
+  async function startNew(d: Difficulty): Promise<void> {
+    if (busy) return;
     const n = progress.next[d];
     progress.next[d] = n + 1;
-    begin(d, n, null);
+    await begin(d, n, null);
+    saveNow();
+  }
+
+  /** После проигрыша — та же задача с чистого листа. */
+  function restart(): void {
+    if (!state) return;
+    state = rules.createState(state.puzzle, state.solution);
+    mistakes = 0;
+    elapsed = 0;
+    hints = 0;
+    ui.lost.hidden = true;
+    resetPlay();
+    render();
     saveNow();
   }
 
   function saveNow(): void {
     window.clearTimeout(saveTimer);
     if (!state) return;
-    progress.current = solved
-      ? null
-      : {
-          difficulty,
-          number,
-          values: encodeValues(state.values),
-          notes: encodeNotes(state.notes),
-          time: elapsed,
-          hints,
-        };
+    progress.current =
+      status !== 'playing'
+        ? null
+        : {
+            gen: GENERATOR_VERSION,
+            difficulty,
+            number,
+            values: encodeValues(state.values),
+            notes: encodeNotes(state.notes),
+            time: elapsed,
+            hints,
+            mode,
+            mistakes,
+          };
     void saveProgress(storage, progress);
   }
 
@@ -336,8 +584,9 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   }
 
   function win(): void {
-    solved = true;
-    selected = -1;
+    status = 'won';
+    hintView = null;
+    ui.hintSheet.hidden = true;
     platform.haptic('success');
     progress.solved[difficulty]++;
     const best = progress.bestTime[difficulty];
@@ -350,20 +599,42 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
 
     const parts = [`Время: ${formatTime(elapsed)}`];
     if (hints) parts.push(`подсказок: ${hints}`);
+    if (mode !== 'off' && mistakes) parts.push(`ошибок: ${mistakes}`);
     ui.winStats.textContent = parts.join(' · ');
     ui.winRecord.hidden = !record;
     winTimer = window.setTimeout(() => {
-      if (solved) ui.win.hidden = false;
+      if (status === 'won') ui.win.hidden = false;
     }, 1100);
   }
 
+  function lose(): void {
+    status = 'lost';
+    hintView = null;
+    ui.hintSheet.hidden = true;
+    platform.haptic('error');
+    saveNow();
+    render();
+    ui.lost.hidden = false;
+  }
+
+  function renderModeSwitch(): void {
+    const current = progress.settings.mistakeMode;
+    for (const button of ui.modeSwitch.querySelectorAll<HTMLElement>('[data-mode]')) {
+      button.classList.toggle('active', button.dataset.mode === current);
+    }
+    ui.modeNote.textContent = MODE_INFO[current].note;
+  }
+
   function openPicker(): void {
+    closeHint();
     for (const d of DIFFICULTIES) {
       const solvedCount = progress.solved[d];
-      ref(ui.picker, `count-${d}`).textContent = solvedCount ? `Решено: ${solvedCount}` : '';
+      r(`count-${d}`).textContent = solvedCount ? `Решено: ${solvedCount}` : '';
     }
-    ui.pickerCancel.hidden = !state || solved;
+    renderModeSwitch();
+    ui.pickerCancel.hidden = status !== 'playing';
     ui.win.hidden = true;
+    ui.lost.hidden = true;
     ui.picker.hidden = false;
   }
 
@@ -382,18 +653,31 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   ui.undo.addEventListener('click', undo);
   ui.erase.addEventListener('click', eraseSelected);
   ui.notes.addEventListener('click', toggleNotes);
-  ui.hint.addEventListener('click', useHint);
+  ui.auto.addEventListener('click', fillNotes);
+  ui.hint.addEventListener('click', openHint);
+  ui.hintNext.addEventListener('click', advanceHint);
+  ui.hintClose.addEventListener('click', closeHint);
   ui.newGame.addEventListener('click', openPicker);
   ui.back.addEventListener('click', () => ctx.exit());
-  ui.toMenu.addEventListener('click', () => ctx.exit());
-  ui.next.addEventListener('click', () => startNew(difficulty));
+  ui.winMenu.addEventListener('click', () => ctx.exit());
+  ui.lostMenu.addEventListener('click', () => ctx.exit());
+  ui.next.addEventListener('click', () => void startNew(difficulty));
   ui.otherDifficulty.addEventListener('click', openPicker);
+  ui.retry.addEventListener('click', restart);
+  ui.lostNew.addEventListener('click', openPicker);
   ui.pickerCancel.addEventListener('click', () => {
     ui.picker.hidden = true;
   });
   ui.picker.addEventListener('click', (e) => {
-    const choice = (e.target as HTMLElement).closest<HTMLElement>('[data-diff]');
-    if (choice) startNew(choice.dataset.diff as Difficulty);
+    const target = e.target as HTMLElement;
+    const choice = target.closest<HTMLElement>('[data-diff]');
+    if (choice) return void startNew(choice.dataset.diff as Difficulty);
+    const modeButton = target.closest<HTMLElement>('[data-mode]');
+    if (modeButton) {
+      progress.settings.mistakeMode = modeButton.dataset.mode as MistakeMode;
+      renderModeSwitch();
+      void saveProgress(storage, progress);
+    }
   });
 
   // Клавиатура — для игры на компьютере
@@ -403,6 +687,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     else if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') eraseSelected();
     else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') undo();
     else if (e.code === 'KeyN') toggleNotes();
+    else if (e.key === 'Escape') closeHint();
     else if (e.key === 'ArrowUp') moveSelection(-1, 0);
     else if (e.key === 'ArrowDown') moveSelection(1, 0);
     else if (e.key === 'ArrowLeft') moveSelection(0, -1);
@@ -419,7 +704,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   document.addEventListener('visibilitychange', onVisibility);
 
   const timerId = window.setInterval(() => {
-    if (!state || solved || document.hidden || overlayOpen()) return;
+    if (!state || status !== 'playing' || document.hidden || overlayOpen()) return;
     elapsed++;
     ui.timer.textContent = formatTime(elapsed);
     if (elapsed % AUTOSAVE_EVERY === 0) saveNow();
@@ -428,7 +713,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   void loadProgress(storage).then((saved) => {
     if (destroyed) return;
     progress = saved;
-    if (saved.current) begin(saved.current.difficulty, saved.current.number, saved.current);
+    if (saved.current) void begin(saved.current.difficulty, saved.current.number, saved.current);
     else openPicker();
   });
 
@@ -437,13 +722,13 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     Object.assign(window, {
       __sudoku: {
         solve() {
-          if (!state || solved) return;
+          if (!state || status !== 'playing') return;
           snapshot();
           state.values = state.solution.slice();
           afterMove();
         },
         almost() {
-          if (!state || solved) return;
+          if (!state || status !== 'playing') return;
           const s = state;
           const last = s.values.findIndex((v, i) => v !== s.solution[i]);
           s.values = s.solution.map((v, i) => (i === last ? 0 : v));
@@ -456,7 +741,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
 
   return {
     destroy() {
-      if (state && !solved) saveNow();
+      if (state && status === 'playing') saveNow();
       destroyed = true;
       window.clearInterval(timerId);
       window.clearTimeout(saveTimer);
@@ -472,7 +757,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
 export const sudoku: GameInfo = {
   id: 'sudoku',
   title: 'Судоку',
-  tagline: 'Классика: цифры 1–9 без повторов',
+  tagline: 'Пять честных уровней и подсказки, которые учат',
   icon: '🔢',
   async progressLabel(storage) {
     const progress = await loadProgress(storage);
