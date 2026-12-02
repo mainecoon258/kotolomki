@@ -473,6 +473,169 @@ button.game-card:active {
   line-height: 1.4;
 }
 
+/* ---------- Статистика ---------- */
+
+.game-header-wide {
+  grid-template-columns: 96px 1fr 96px;
+}
+
+.header-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.stats-card {
+  padding-top: 22px;
+}
+
+.stats-card h2 {
+  margin: 0 0 12px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+
+.chips button {
+  padding: 6px 12px;
+  border: 1px solid var(--panel-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chips button.active {
+  background: var(--panel-border);
+  color: var(--text);
+}
+
+.hero-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.hero-value {
+  font-size: 52px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.hero-label {
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.meter-row {
+  margin-bottom: 16px;
+  text-align: left;
+}
+
+.meter-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 14px;
+}
+
+.meter-head span:first-child {
+  color: var(--muted);
+}
+
+.meter-head span:last-child {
+  font-weight: 700;
+}
+
+.meter {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(94, 234, 255, 0.16);
+}
+
+.meter-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.stat-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.stat-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: #19223d;
+  text-align: left;
+}
+
+.stat-tile-label {
+  font-size: 11.5px;
+  line-height: 1.2;
+  color: var(--muted);
+}
+
+.stat-tile-value {
+  font-size: 18px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.stats-table {
+  width: 100%;
+  margin-bottom: 8px;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.stats-table th {
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--panel-border);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-align: right;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.stats-table td {
+  padding: 8px 4px;
+  border-bottom: 1px solid rgba(36, 48, 79, 0.6);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-table th:first-child,
+.stats-table td:first-child {
+  text-align: left;
+}
+
+.card .stats-note {
+  margin: 0 0 16px;
+  font-size: 12px;
+  text-align: left;
+}
+
 /* ---------- Загрузка ---------- */
 
 .overlay.loading {

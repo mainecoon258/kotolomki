@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DIFFICULTIES, LEVEL_OF, countSolutions, generateSudoku } from './generator';
 import { BOX_OF, COL_OF, ROW_OF } from './grid';
 import { findHint } from './hint';
-import { decodeNotes, decodeValues, encodeNotes, encodeValues } from './progress';
+import { decodeNotes, decodeValues, encodeNotes, encodeValues, loadProgress, totalStats } from './progress';
 import { TECHNIQUE_LEVEL, grade, solveSteps, type Technique } from './solver';
 import { autoNotes, conflicts, createState, isComplete, placeDigit, remaining, toggleNote } from './state';
 
@@ -124,6 +124,32 @@ describe('правила', () => {
     placeDigit(s, empty, wrong);
     expect(conflicts(s.values)[empty]).toBe(true);
     expect(remaining(puzzle)[1]).toBe(9 - puzzle.filter((v) => v === 1).length);
+  });
+});
+
+describe('статистика', () => {
+  const storageWith = (data: unknown) => ({ load: async () => JSON.stringify(data), save: async () => {} });
+
+  it('старое сохранение: решённые переносятся, «начато» не меньше итогов, старая партия отбрасывается', async () => {
+    const progress = await loadProgress(
+      storageWith({
+        solved: { easy: 2, medium: 1 },
+        current: { difficulty: 'medium', number: 1, values: '0'.repeat(81), notes: '0'.repeat(162), time: 5, hints: 0 },
+      }),
+    );
+    expect(progress.stats.easy.solved).toBe(2);
+    expect(progress.stats.easy.started).toBe(2);
+    expect(progress.stats.medium.solved).toBe(1);
+    expect(progress.current).toBeNull();
+    expect(totalStats(progress).solved).toBe(3);
+  });
+
+  it('новая статистика читается целиком и складывается по уровням', async () => {
+    const stats = { started: 5, solved: 3, lost: 1, abandoned: 1, solveTime: 900, playTime: 1200, mistakes: 4, hints: 2, clean: 2 };
+    const progress = await loadProgress(storageWith({ version: 2, stats: { hard: stats, easy: stats }, streak: { current: 2, best: 4 } }));
+    expect(progress.stats.hard).toEqual(stats);
+    expect(totalStats(progress).mistakes).toBe(8);
+    expect(progress.streak).toEqual({ current: 2, best: 4 });
   });
 });
 

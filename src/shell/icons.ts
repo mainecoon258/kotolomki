@@ -6,6 +6,7 @@ const icon = (paths: string) =>
 export const ICONS = {
   back: icon('<path d="M15 5l-7 7 7 7" />'),
   plus: icon('<path d="M12 5v14M5 12h14" />'),
+  chart: icon('<path d="M3 21h18" /><path d="M6 17v-5M11 17V6M16 17v-8M21 17V3" />'),
   undo: icon('<path d="M9 14L4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />'),
   erase: icon('<path d="M21 5H8l-6 7 6 7h13a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z" /><path d="M12 9l6 6M18 9l-6 6" />'),
   pencil: icon('<path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />'),

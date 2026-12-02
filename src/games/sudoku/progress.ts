@@ -27,25 +27,67 @@ export interface SavedGame {
   mistakes: number;
 }
 
+/** Статистика одной сложности. Время — в секундах. */
+export interface DifficultyStats {
+  /** Начато партий (включая повторные попытки после проигрыша). */
+  started: number;
+  solved: number;
+  /** Проиграно в режиме «3 ошибки». */
+  lost: number;
+  /** Брошено: начал новую, не доиграв текущую. */
+  abandoned: number;
+  /** Суммарное время решённых партий — для среднего. */
+  solveTime: number;
+  /** Всё время за игрой, включая недоигранные партии. */
+  playTime: number;
+  mistakes: number;
+  hints: number;
+  /** Решено без единой подсказки. */
+  clean: number;
+}
+
+const STAT_KEYS: (keyof DifficultyStats)[] = [
+  'started',
+  'solved',
+  'lost',
+  'abandoned',
+  'solveTime',
+  'playTime',
+  'mistakes',
+  'hints',
+  'clean',
+];
+
 export interface SudokuProgress {
   version: 2;
   /** Номер следующей задачи для каждой сложности. */
   next: Record<Difficulty, number>;
-  solved: Record<Difficulty, number>;
+  stats: Record<Difficulty, DifficultyStats>;
+  /** Победы подряд (сбрасывается проигрышем или брошенной партией). */
+  streak: { current: number; best: number };
   /** Лучшее время в секундах (только без подсказок). */
   bestTime: Partial<Record<Difficulty, number>>;
   current: SavedGame | null;
   settings: { mistakeMode: MistakeMode };
 }
 
-const perDifficulty = (value: number) =>
-  Object.fromEntries(DIFFICULTIES.map((d) => [d, value])) as Record<Difficulty, number>;
+export function emptyStats(): DifficultyStats {
+  return Object.fromEntries(STAT_KEYS.map((k) => [k, 0])) as unknown as DifficultyStats;
+}
+
+/** Сумма по всем сложностям. */
+export function totalStats(progress: SudokuProgress): DifficultyStats {
+  const total = emptyStats();
+  for (const d of DIFFICULTIES) for (const k of STAT_KEYS) total[k] += progress.stats[d][k];
+  return total;
+}
 
 export function freshProgress(): SudokuProgress {
   return {
     version: 2,
-    next: perDifficulty(1),
-    solved: perDifficulty(0),
+    next: Object.fromEntries(DIFFICULTIES.map((d) => [d, 1])) as Record<Difficulty, number>,
+    stats: Object.fromEntries(DIFFICULTIES.map((d) => [d, emptyStats()])) as Record<Difficulty, DifficultyStats>,
+    streak: { current: 0, best: 0 },
     bestTime: {},
     current: null,
     settings: { mistakeMode: 'show' },
@@ -59,16 +101,27 @@ export async function loadProgress(storage: GameStorage): Promise<SudokuProgress
   try {
     const raw = await storage.load();
     if (!raw) return progress;
-    const data = JSON.parse(raw) as Partial<Omit<SudokuProgress, 'version'>> & { version?: number };
+    const data = JSON.parse(raw) as Partial<Omit<SudokuProgress, 'version'>> & {
+      version?: number;
+      /** Ранние версии хранили только число решённых. */
+      solved?: Partial<Record<Difficulty, number>>;
+    };
     for (const d of DIFFICULTIES) {
       if (isCount(data.next?.[d], 1)) progress.next[d] = data.next[d];
-      if (isCount(data.solved?.[d], 0)) progress.solved[d] = data.solved[d];
+      const stats = progress.stats[d];
+      const saved = data.stats?.[d];
+      for (const k of STAT_KEYS) if (isCount(saved?.[k], 0)) stats[k] = saved[k];
+      if (!saved && isCount(data.solved?.[d], 0)) stats.solved = data.solved[d];
+      // До появления статистики начатые партии не считались — «начато» не может быть меньше итогов
+      stats.started = Math.max(stats.started, stats.solved + stats.lost + stats.abandoned);
     }
+    if (isCount(data.streak?.current, 0)) progress.streak.current = data.streak.current;
+    if (isCount(data.streak?.best, 0)) progress.streak.best = Math.max(data.streak.best, progress.streak.current);
     // В первой версии сложность считалась по-другому — старые рекорды и партию не переносим
     if (data.version === 2) {
       for (const d of DIFFICULTIES) {
         const best = data.bestTime?.[d];
-        if (isCount(best, 1)) progress.bestTime[d] = best;
+        if (isCount(best, 0)) progress.bestTime[d] = best;
       }
       progress.current = validSavedGame(data.current);
       const mode = data.settings?.mistakeMode;

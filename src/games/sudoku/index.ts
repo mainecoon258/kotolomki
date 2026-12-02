@@ -14,6 +14,8 @@ import {
   freshProgress,
   loadProgress,
   saveProgress,
+  totalStats,
+  type DifficultyStats,
   type MistakeMode,
   type SavedGame,
   type SudokuProgress,
@@ -43,10 +45,13 @@ type Status = 'idle' | 'playing' | 'won' | 'lost';
 
 const TEMPLATE = `
 <div class="screen game-screen sudoku-screen">
-  <header class="game-header">
+  <header class="game-header game-header-wide">
     <button type="button" class="icon-btn" data-ref="back" aria-label="В меню">${ICONS.back}</button>
     <div class="game-title brand-title">Судоку</div>
-    <button type="button" class="icon-btn" data-ref="newGame" aria-label="Новая игра">${ICONS.plus}</button>
+    <div class="header-actions">
+      <button type="button" class="icon-btn" data-ref="statsOpen" aria-label="Статистика">${ICONS.chart}</button>
+      <button type="button" class="icon-btn" data-ref="newGame" aria-label="Новая игра">${ICONS.plus}</button>
+    </div>
   </header>
 
   <div class="game-stats sudoku-stats">
@@ -110,6 +115,7 @@ const TEMPLATE = `
         </div>
         <p class="setting-note" data-ref="modeNote"></p>
       </div>
+      <button type="button" class="btn link" data-ref="pickerStats">Статистика</button>
       <button type="button" class="btn link" data-ref="pickerCancel">Продолжить текущую</button>
     </div>
   </div>
@@ -135,6 +141,18 @@ const TEMPLATE = `
     </div>
   </div>
 
+  <div class="overlay" data-ref="statsView" hidden>
+    <div class="card stats-card">
+      <h2>Статистика</h2>
+      <div class="chips" data-ref="statsFilter">
+        <button type="button" data-filter="all">Все</button>
+        ${DIFFICULTIES.map((d) => `<button type="button" data-filter="${d}">${DIFFICULTY_INFO[d].name}</button>`).join('')}
+      </div>
+      <div class="stats-body" data-ref="statsBody"></div>
+      <button type="button" class="btn" data-ref="statsClose">Закрыть</button>
+    </div>
+  </div>
+
   <div class="overlay loading" data-ref="loading" hidden>
     <div class="spinner"></div>
     <p>Создаю задачу…</p>
@@ -145,6 +163,71 @@ function formatTime(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+/** Длинные промежутки: «45 с», «12 мин», «3 ч 05 мин». */
+function formatDuration(seconds: number): string {
+  if (seconds < 60) return `${seconds} с`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} мин`;
+  return `${Math.floor(minutes / 60)} ч ${String(minutes % 60).padStart(2, '0')} мин`;
+}
+
+type StatsFilter = Difficulty | 'all';
+
+function statTile(label: string, value: string): string {
+  return `<div class="stat-tile"><span class="stat-tile-label">${label}</span><span class="stat-tile-value">${value}</span></div>`;
+}
+
+/** Экран статистики: главная цифра, доля побед, плитки и (для «Все») таблица по уровням. */
+function statsHtml(progress: SudokuProgress, filter: StatsFilter): string {
+  const s: DifficultyStats = filter === 'all' ? totalStats(progress) : progress.stats[filter];
+  const finished = s.solved + s.lost + s.abandoned;
+  const winRate = finished ? Math.round((s.solved / finished) * 100) : null;
+  const avg = s.solved ? formatTime(Math.round(s.solveTime / s.solved)) : '—';
+
+  let html = `
+    <div class="hero-stat">
+      <span class="hero-value">${s.solved}</span>
+      <span class="hero-label">решено из ${s.started} начатых</span>
+    </div>
+    <div class="meter-row">
+      <div class="meter-head"><span>Доля побед</span><span>${winRate === null ? '—' : `${winRate}%`}</span></div>
+      <div class="meter" role="img" aria-label="Доля побед ${winRate ?? 0}%">
+        <div class="meter-fill" style="width: ${winRate ?? 0}%"></div>
+      </div>
+    </div>
+    <div class="stat-tiles">`;
+  if (filter !== 'all') {
+    const best = progress.bestTime[filter];
+    html += statTile('Лучшее время', best === undefined ? '—' : formatTime(best));
+    html += statTile('Среднее время', avg);
+  }
+  html += statTile('Время в игре', formatDuration(s.playTime));
+  html += statTile('Ошибок', String(s.mistakes));
+  html += statTile('Подсказок', String(s.hints));
+  html += statTile('Без подсказок', String(s.clean));
+  html += statTile('Проиграно', String(s.lost));
+  html += statTile('Брошено', String(s.abandoned));
+  if (filter === 'all') {
+    html += statTile('Побед подряд', String(progress.streak.current));
+    html += statTile('Лучшая серия', String(progress.streak.best));
+  }
+  html += '</div>';
+
+  if (filter === 'all') {
+    html += `<table class="stats-table">
+      <thead><tr><th>Уровень</th><th>Решено</th><th>Лучшее</th><th>Среднее</th></tr></thead><tbody>`;
+    for (const d of DIFFICULTIES) {
+      const ds = progress.stats[d];
+      const best = progress.bestTime[d];
+      html += `<tr><td>${DIFFICULTY_INFO[d].name}</td><td>${ds.solved}</td>
+        <td>${best === undefined ? '—' : formatTime(best)}</td>
+        <td>${ds.solved ? formatTime(Math.round(ds.solveTime / ds.solved)) : '—'}</td></tr>`;
+    }
+    html += '</tbody></table><p class="stats-note">Лучшее время считается только для партий без подсказок.</p>';
+  }
+  return html;
 }
 
 function notesHtml(mask: number): string {
@@ -195,6 +278,12 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     lostNew: r<HTMLButtonElement>('lostNew'),
     lostMenu: r<HTMLButtonElement>('lostMenu'),
     loading: r('loading'),
+    statsOpen: r<HTMLButtonElement>('statsOpen'),
+    statsView: r('statsView'),
+    statsFilter: r('statsFilter'),
+    statsBody: r('statsBody'),
+    statsClose: r<HTMLButtonElement>('statsClose'),
+    pickerStats: r<HTMLButtonElement>('pickerStats'),
   };
   const { platform, storage } = ctx;
   if (platform.hasNativeBack) ui.back.style.visibility = 'hidden';
@@ -243,12 +332,15 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   let undoStack: { values: number[]; notes: number[] }[] = [];
   /** Открытая подсказка: stage 1 — «где искать», stage 2 — объяснение по шагам цепочки (step). */
   let hintView: { hint: Hint; stage: 1 | 2; step: number } | null = null;
+  let statsFilter: StatsFilter = 'all';
   let busy = false;
   let destroyed = false;
   let saveTimer = 0;
   let winTimer = 0;
 
-  const overlayOpen = () => !ui.picker.hidden || !ui.win.hidden || !ui.lost.hidden || !ui.loading.hidden;
+  const overlayOpen = () =>
+    !ui.picker.hidden || !ui.win.hidden || !ui.lost.hidden || !ui.loading.hidden || !ui.statsView.hidden;
+  const stats = () => progress.stats[difficulty];
   const isWrong = (s: rules.SudokuState, i: number) =>
     s.values[i] !== 0 && !rules.isGiven(s, i) && s.values[i] !== s.solution[i];
 
@@ -356,6 +448,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
       rules.placeDigit(state, selected, digit);
       if (placing && mode !== 'off' && digit !== state.solution[selected]) {
         mistakes++;
+        stats().mistakes++;
         if (mode === 'limit' && mistakes >= MAX_MISTAKES) {
           render();
           lose();
@@ -422,6 +515,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     const hint = findHint(state, selected);
     if (!hint) return;
     hints++;
+    stats().hints++;
     hintView = { hint, stage: 1, step: 0 };
     showHintSheet();
     render();
@@ -539,6 +633,12 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
 
   async function startNew(d: Difficulty): Promise<void> {
     if (busy) return;
+    if (state && status === 'playing') {
+      // Бросил недоигранную партию — это тоже итог, и серия побед прерывается
+      stats().abandoned++;
+      progress.streak.current = 0;
+    }
+    progress.stats[d].started++;
     const n = progress.next[d];
     progress.next[d] = n + 1;
     await begin(d, n, null);
@@ -549,6 +649,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   function restart(): void {
     if (!state) return;
     state = rules.createState(state.puzzle, state.solution);
+    stats().started++;
     mistakes = 0;
     elapsed = 0;
     hints = 0;
@@ -588,7 +689,12 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     hintView = null;
     ui.hintSheet.hidden = true;
     platform.haptic('success');
-    progress.solved[difficulty]++;
+    const s = stats();
+    s.solved++;
+    s.solveTime += elapsed;
+    if (hints === 0) s.clean++;
+    progress.streak.current++;
+    progress.streak.best = Math.max(progress.streak.best, progress.streak.current);
     const best = progress.bestTime[difficulty];
     // Рекорд засчитываем только без подсказок
     const record = hints === 0 && (best === undefined || elapsed < best);
@@ -612,6 +718,8 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     hintView = null;
     ui.hintSheet.hidden = true;
     platform.haptic('error');
+    stats().lost++;
+    progress.streak.current = 0;
     saveNow();
     render();
     ui.lost.hidden = false;
@@ -628,7 +736,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   function openPicker(): void {
     closeHint();
     for (const d of DIFFICULTIES) {
-      const solvedCount = progress.solved[d];
+      const solvedCount = progress.stats[d].solved;
       r(`count-${d}`).textContent = solvedCount ? `Решено: ${solvedCount}` : '';
     }
     renderModeSwitch();
@@ -636,6 +744,19 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     ui.win.hidden = true;
     ui.lost.hidden = true;
     ui.picker.hidden = false;
+  }
+
+  function renderStatsView(): void {
+    for (const button of ui.statsFilter.querySelectorAll<HTMLElement>('[data-filter]')) {
+      button.classList.toggle('active', button.dataset.filter === statsFilter);
+    }
+    ui.statsBody.innerHTML = statsHtml(progress, statsFilter);
+  }
+
+  function openStats(): void {
+    closeHint();
+    renderStatsView();
+    ui.statsView.hidden = false;
   }
 
   // ---------- События ----------
@@ -658,6 +779,21 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   ui.hintNext.addEventListener('click', advanceHint);
   ui.hintClose.addEventListener('click', closeHint);
   ui.newGame.addEventListener('click', openPicker);
+  ui.statsOpen.addEventListener('click', openStats);
+  ui.pickerStats.addEventListener('click', openStats);
+  ui.statsClose.addEventListener('click', () => {
+    ui.statsView.hidden = true;
+  });
+  // Касание мимо карточки тоже закрывает статистику
+  ui.statsView.addEventListener('click', (e) => {
+    if (e.target === ui.statsView) ui.statsView.hidden = true;
+  });
+  ui.statsFilter.addEventListener('click', (e) => {
+    const button = (e.target as HTMLElement).closest<HTMLElement>('[data-filter]');
+    if (!button) return;
+    statsFilter = button.dataset.filter as StatsFilter;
+    renderStatsView();
+  });
   ui.back.addEventListener('click', () => ctx.exit());
   ui.winMenu.addEventListener('click', () => ctx.exit());
   ui.lostMenu.addEventListener('click', () => ctx.exit());
@@ -706,6 +842,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   const timerId = window.setInterval(() => {
     if (!state || status !== 'playing' || document.hidden || overlayOpen()) return;
     elapsed++;
+    stats().playTime++;
     ui.timer.textContent = formatTime(elapsed);
     if (elapsed % AUTOSAVE_EVERY === 0) saveNow();
   }, 1000);
@@ -762,7 +899,7 @@ export const sudoku: GameInfo = {
   async progressLabel(storage) {
     const progress = await loadProgress(storage);
     if (progress.current) return 'Продолжить';
-    const total = DIFFICULTIES.reduce((sum, d) => sum + progress.solved[d], 0);
+    const total = totalStats(progress).solved;
     return total ? `Решено: ${total}` : null;
   },
   mount,
