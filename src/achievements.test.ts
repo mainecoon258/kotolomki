@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import { ACHIEVEMENTS, GROUP_TITLES, readGameData } from './achievements';
+import { PICTURES } from './games/nonogram/pictures';
+import type { Platform } from './platform';
+import { AchievementTracker } from './shell/achievements';
+
+const status = (raws: Record<string, string>) => {
+  const data = readGameData(raws);
+  return Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a.current(data) >= a.target]));
+};
+
+describe('список достижений', () => {
+  it('у каждого свой id, понятная цель и известная группа', () => {
+    expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(ACHIEVEMENTS.length);
+    for (const a of ACHIEVEMENTS) {
+      expect(a.target).toBeGreaterThanOrEqual(1);
+      expect(GROUP_TITLES[a.group]).toBeTruthy();
+    }
+  });
+
+  it('без прогресса ничего не открыто', () => {
+    expect(Object.values(status({})).some(Boolean)).toBe(false);
+  });
+
+  it('открываются по сохранениям игр', () => {
+    const stars = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [String(i + 1), 3]));
+    const best = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [String(i + 1), 5]));
+    const stats = { started: 6, solved: 6, lost: 0, abandoned: 0, solveTime: 1800, playTime: 2000, mistakes: 0, hints: 0, clean: 6 };
+    const cats = PICTURES.filter((p) => p.chapter === 'cats').map((p) => p.id);
+    const s = status({
+      iskra: JSON.stringify({ level: 21, best, stars, seen: [] }),
+      sudoku: JSON.stringify({ version: 2, stats: { expert: stats }, streak: { current: 6, best: 6 }, bestTime: { expert: 540 } }),
+      nonogram: JSON.stringify({ solved: cats, boards: {}, hints: { kitten: 2 } }),
+    });
+    expect(s['iskra.first']).toBe(true);
+    expect(s['iskra.chapter-start']).toBe(true);
+    expect(s['iskra.perfect']).toBe(true);
+    expect(s['iskra.stars']).toBe(true); // 60 звёзд
+    expect(s['iskra.chapter-holes']).toBe(false);
+    expect(s['sudoku.expert']).toBe(true);
+    expect(s['sudoku.hard']).toBe(false);
+    expect(s['sudoku.streak']).toBe(true);
+    expect(s['sudoku.fast']).toBe(true); // эксперт за 9 минут
+    expect(s['sudoku.clean10']).toBe(false); // только 6 без подсказок
+    expect(s['nonogram.cats']).toBe(true);
+    expect(s['nonogram.clean']).toBe(true); // 12 котов без подсказок (котёнок — с подсказкой)
+    expect(s['nonogram.all']).toBe(false);
+    expect(s['all.trio']).toBe(true);
+  });
+});
+
+describe('учёт открытых', () => {
+  function fakePlatform(initial: Record<string, string>) {
+    const store = new Map(Object.entries(initial));
+    const platform = {
+      load: async (key: string) => store.get(key) ?? null,
+      save: async (key: string, value: string) => void store.set(key, value),
+    } as unknown as Platform;
+    return { platform, store };
+  }
+
+  it('заработанное раньше открывается тихо, новое — с баннером и только один раз', async () => {
+    const { platform, store } = fakePlatform({ iskra_v1: JSON.stringify({ level: 2, stars: { 1: 3 } }) });
+    const announced: string[] = [];
+    const tracker = new AchievementTracker(platform, ['iskra', 'sudoku', 'nonogram'], (a) => announced.push(a.id));
+
+    const before = await tracker.views();
+    expect(before.find((v) => v.def.id === 'iskra.first')?.unlocked).toBe(true);
+    expect(announced).toEqual([]);
+    expect(JSON.parse(store.get('achievements_v1')!)).toHaveProperty(['iskra.first']);
+
+    const solvedSudoku = JSON.stringify({ version: 2, stats: { easy: { solved: 1, clean: 1, started: 1 } } });
+    await tracker.update('sudoku', solvedSudoku);
+    expect(announced).toEqual(['sudoku.first', 'sudoku.clean']);
+    await tracker.update('sudoku', solvedSudoku);
+    expect(announced).toEqual(['sudoku.first', 'sudoku.clean']);
+  });
+});

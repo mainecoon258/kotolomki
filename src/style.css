@@ -187,6 +187,156 @@ button.game-card:active {
   right: 0;
 }
 
+.menu-trophy {
+  position: absolute;
+  top: 4px;
+  left: 0;
+}
+
+/* ---------- Достижения ---------- */
+
+.achievements-card {
+  padding-top: 22px;
+}
+
+.achievements-card h2 {
+  margin: 0 0 4px;
+}
+
+.ach {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(36, 48, 79, 0.7);
+  text-align: left;
+}
+
+.ach-icon {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: #19223d;
+  font-size: 22px;
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+.ach.done .ach-icon {
+  background: linear-gradient(135deg, rgba(255, 209, 102, 0.25), rgba(94, 234, 255, 0.18));
+  filter: none;
+  opacity: 1;
+}
+
+.ach-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ach-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.ach.done .ach-title {
+  color: var(--text);
+}
+
+.ach-desc {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.ach-bar {
+  height: 5px;
+  margin-top: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(94, 234, 255, 0.14);
+}
+
+.ach-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.ach-count {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.ach-check {
+  flex: none;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--gold);
+}
+
+.achievement-banner {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(calc(100% - 32px), 380px);
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 209, 102, 0.6);
+  border-radius: 16px;
+  background: #1c2138;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 24px rgba(255, 209, 102, 0.18);
+  transform: translateX(-50%);
+  animation: banner-in 0.35s cubic-bezier(0.2, 1.3, 0.4, 1);
+  transition: opacity 0.3s, transform 0.3s;
+}
+
+.achievement-banner.leaving {
+  opacity: 0;
+  transform: translate(-50%, -12px);
+}
+
+.ab-icon {
+  flex: none;
+  font-size: 30px;
+}
+
+.ab-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ab-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.ab-title {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+@keyframes banner-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -20px);
+  }
+}
+
 .toggle-row {
   display: flex;
   align-items: center;

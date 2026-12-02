@@ -15,9 +15,17 @@ export function freshProgress(): NonogramProgress {
 }
 
 export async function loadProgress(storage: GameStorage): Promise<NonogramProgress> {
+  try {
+    return parseProgress(await storage.load());
+  } catch {
+    return freshProgress();
+  }
+}
+
+/** Разобрать сохранение (его же читают достижения сборника). */
+export function parseProgress(raw: string | null): NonogramProgress {
   const progress = freshProgress();
   try {
-    const raw = await storage.load();
     if (!raw) return progress;
     const data = JSON.parse(raw) as Partial<NonogramProgress>;
     if (Array.isArray(data.solved)) progress.solved = data.solved.filter((id) => typeof id === 'string');

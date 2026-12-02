@@ -6,6 +6,9 @@ const icon = (paths: string) =>
 export const ICONS = {
   back: icon('<path d="M15 5l-7 7 7 7" />'),
   plus: icon('<path d="M12 5v14M5 12h14" />'),
+  trophy: icon(
+    '<path d="M8 4h8v5a4 4 0 0 1-8 0V4z" /><path d="M8 6H5a3 3 0 0 0 3 4.5M16 6h3a3 3 0 0 1-3 4.5" /><path d="M12 13v4M8.5 20h7M10 17h4v3h-4z" />',
+  ),
   help: icon('<path d="M9.2 9.3a2.9 2.9 0 0 1 5.6 1c0 1.9-2.8 2.5-2.8 4.2" /><path d="M12 18.2v.1" />'),
   gear: icon(
     '<circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2.4" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" />',

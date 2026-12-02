@@ -3,6 +3,8 @@ import { TELEGRAM_APP_LINK } from './config';
 import { GAMES } from './games/registry';
 import type { GameInfo, GameInstance } from './games/types';
 import { createPlatform } from './platform';
+import { AchievementTracker } from './shell/achievements';
+import { announceAchievement } from './shell/banner';
 import { FeedbackPlatform } from './shell/feedback';
 import { renderMenu } from './shell/menu';
 import { loadSettings, saveSettings, type Settings } from './shell/settings';
@@ -43,6 +45,13 @@ async function main(): Promise<void> {
     })
     .catch(() => new Set<string>());
 
+  // Достижения пересчитываются после каждого сохранения прогресса любой игры
+  const achievements = new AchievementTracker(
+    base,
+    GAMES.map((g) => g.id),
+    (achievement) => announceAchievement(achievement),
+  );
+
   let current: GameInstance | null = null;
 
   function closeCurrent(): void {
@@ -64,6 +73,7 @@ async function main(): Promise<void> {
         void saveSettings(base, next);
       },
       homeScreen: { status: () => platform.homeScreenStatus(), add: () => platform.addToHomeScreen() },
+      achievements: () => achievements.views(),
     });
   }
 
@@ -73,7 +83,7 @@ async function main(): Promise<void> {
     platform.setBackHandler(showMenu);
     current = game.mount(root, {
       platform,
-      storage: gameStorage(platform, game.id),
+      storage: gameStorage(platform, game.id, (value) => void achievements.update(game.id, value)),
       exit: showMenu,
       share: (text) => void share(text),
       tutorialSeen: async () => (await tutorials).has(game.id),

@@ -20,9 +20,17 @@ export function freshProgress(): IskraProgress {
 const isCount = (v: unknown, min: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min;
 
 export async function loadProgress(storage: GameStorage): Promise<IskraProgress> {
+  try {
+    return parseProgress(await storage.load());
+  } catch {
+    return freshProgress();
+  }
+}
+
+/** Разобрать сохранение (его же читают достижения сборника). */
+export function parseProgress(raw: string | null): IskraProgress {
   const progress = freshProgress();
   try {
-    const raw = await storage.load();
     if (!raw) return progress;
     const data = JSON.parse(raw) as Partial<IskraProgress>;
     if (isCount(data.level, 1)) progress.level = data.level;

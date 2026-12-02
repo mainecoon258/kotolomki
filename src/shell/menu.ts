@@ -1,5 +1,7 @@
+import { GROUP_TITLES, type AchievementGroup } from '../achievements';
 import type { GameInfo, GameStorage } from '../games/types';
 import type { HomeScreenStatus, PlayerInfo } from '../platform/types';
+import type { AchievementView } from './achievements';
 import { ref } from './dom';
 import { ICONS } from './icons';
 import { LOGO_SVG } from './logo';
@@ -16,6 +18,7 @@ interface MenuOptions {
   settings(): Settings;
   onSettingsChange(settings: Settings): void;
   homeScreen: { status(): Promise<HomeScreenStatus>; add(): void };
+  achievements(): Promise<AchievementView[]>;
 }
 
 /** Главный экран сборника: логотип, карточки головоломок и настройки. */
@@ -23,6 +26,7 @@ export function renderMenu(root: HTMLElement, opts: MenuOptions): void {
   root.innerHTML = `
     <div class="screen menu-screen">
       <header class="menu-header">
+        <button type="button" class="icon-btn menu-trophy" data-ref="achievementsOpen" aria-label="Достижения">${ICONS.trophy}</button>
         <button type="button" class="icon-btn menu-settings" data-ref="settingsOpen" aria-label="Настройки">${ICONS.gear}</button>
         ${LOGO_SVG}
         <h1 class="brand-title">${COLLECTION_TITLE}</h1>
@@ -45,6 +49,15 @@ export function renderMenu(root: HTMLElement, opts: MenuOptions): void {
         <button type="button" class="btn home-btn" data-ref="homeAdd" hidden>Добавить на главный экран</button>
         <p class="settings-note" data-ref="homeNote" hidden>Котоломки уже на главном экране</p>
         <button type="button" class="btn primary" data-ref="settingsClose">Готово</button>
+      </div>
+    </div>
+
+    <div class="overlay" data-ref="achievements" hidden>
+      <div class="card achievements-card">
+        <h2>Достижения</h2>
+        <p class="levels-summary" data-ref="achSummary"></p>
+        <div data-ref="achList"></div>
+        <button type="button" class="btn primary" data-ref="achClose">Закрыть</button>
       </div>
     </div>`;
 
@@ -95,6 +108,54 @@ export function renderMenu(root: HTMLElement, opts: MenuOptions): void {
   list.append(soon);
 
   setupSettings(root, opts);
+  setupAchievements(root, opts);
+}
+
+const GROUP_ORDER: AchievementGroup[] = ['iskra', 'sudoku', 'nonogram', 'all'];
+
+function achievementHtml({ def, current, unlocked }: AchievementView): string {
+  const counter =
+    !unlocked && def.target > 1
+      ? `<span class="ach-bar"><span style="width: ${Math.round((current / def.target) * 100)}%"></span></span>
+         <span class="ach-count">${current} / ${def.target}</span>`
+      : '';
+  return `<div class="ach${unlocked ? ' done' : ''}">
+    <span class="ach-icon">${def.icon}</span>
+    <span class="ach-text">
+      <span class="ach-title">${def.title}</span>
+      <span class="ach-desc">${def.description}</span>
+      ${counter}
+    </span>
+    ${unlocked ? '<span class="ach-check" aria-label="Получено">✓</span>' : ''}
+  </div>`;
+}
+
+function setupAchievements(root: HTMLElement, opts: MenuOptions): void {
+  const overlay = ref(root, 'achievements');
+  const close = () => {
+    overlay.hidden = true;
+  };
+  ref(root, 'achievementsOpen').addEventListener('click', async () => {
+    const views = await opts.achievements();
+    const done = views.filter((v) => v.unlocked).length;
+    ref(root, 'achSummary').textContent = `Получено ${done} из ${views.length}`;
+    // Внутри группы: сначала полученные, потом ближайшие к получению
+    ref(root, 'achList').innerHTML = GROUP_ORDER.map((group) => {
+      const items = views
+        .filter((v) => v.def.group === group)
+        .sort((a, b) => Number(b.unlocked) - Number(a.unlocked) || b.current / b.def.target - a.current / a.def.target);
+      return `<section class="chapter">
+        <div class="chapter-head"><span class="chapter-title">${GROUP_TITLES[group]}</span>
+          <span class="chapter-range">${items.filter((v) => v.unlocked).length} из ${items.length}</span></div>
+        ${items.map(achievementHtml).join('')}
+      </section>`;
+    }).join('');
+    overlay.hidden = false;
+  });
+  ref(root, 'achClose').addEventListener('click', close);
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) close();
+  });
 }
 
 function setupSettings(root: HTMLElement, opts: MenuOptions): void {
