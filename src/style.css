@@ -1240,6 +1240,10 @@ button.game-card:active {
   gap: 10px;
 }
 
+.gallery-chapter {
+  margin-bottom: 20px;
+}
+
 .gallery-card {
   display: flex;
   flex-direction: column;

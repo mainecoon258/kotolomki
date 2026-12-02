@@ -3,7 +3,7 @@ import { ref } from '../../shell/dom';
 import { ICONS } from '../../shell/icons';
 import type { GameContext, GameInfo, GameInstance } from '../types';
 import { cluesFor, colCells, findHint, rowCells, lineClue, type Cell, type Clues } from './logic';
-import { PICTURES, pictureColors, pictureSize, pictureSolution, type Picture } from './pictures';
+import { CHAPTERS, PICTURES, pictureColors, pictureSize, pictureSolution, type Picture } from './pictures';
 import { decodeBoard, encodeBoard, freshProgress, loadProgress, saveProgress, type NonogramProgress } from './progress';
 
 type Mode = 'fill' | 'cross';
@@ -24,9 +24,9 @@ const TEMPLATE = `
 
   <div class="nono-gallery" data-ref="gallery">
     <p class="gallery-sub" data-ref="gallerySub"></p>
-    <div class="gallery-grid" data-ref="galleryGrid"></div>
+    <div data-ref="galleryGrid"></div>
     <p class="gallery-help">Числа у строки и столбца — длины закрашенных отрезков по порядку.
-      Между отрезками — хотя бы одна пустая клетка. Разгадай, кто спрятался на картинке!</p>
+      Между отрезками — хотя бы одна пустая клетка. Разгадай, что спрятано на картинке!</p>
   </div>
 
   <div class="nono-play" data-ref="play" hidden>
@@ -161,6 +161,23 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     platform.setBackHandler(() => ctx.exit());
     ui.gallerySub.textContent = `Разгадано ${progress.solved.length} из ${PICTURES.length}`;
     ui.galleryGrid.innerHTML = '';
+    // Разделы по главам: заголовок со счётчиком и сетка карточек
+    const grids = new Map<string, HTMLElement>();
+    for (const chapter of CHAPTERS) {
+      const pictures = PICTURES.filter((p) => p.chapter === chapter.id);
+      if (!pictures.length) continue;
+      const solvedHere = pictures.filter((p) => progress.solved.includes(p.id)).length;
+      const section = document.createElement('section');
+      section.className = 'chapter gallery-chapter';
+      section.innerHTML = `
+        <div class="chapter-head">
+          <span class="chapter-title">${chapter.title}</span>
+          <span class="chapter-range">${solvedHere} из ${pictures.length}</span>
+        </div>
+        <div class="gallery-grid"></div>`;
+      grids.set(chapter.id, section.querySelector<HTMLElement>('.gallery-grid')!);
+      ui.galleryGrid.append(section);
+    }
     for (const p of PICTURES) {
       const isSolved = progress.solved.includes(p.id);
       const saved = progress.boards[p.id];
@@ -186,7 +203,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
       meta.textContent = `${n}×${n}${!isSolved && marksSaved ? ' · начата' : ''}`;
       card.append(preview, name, meta);
       card.addEventListener('click', () => openPicture(p));
-      ui.galleryGrid.append(card);
+      grids.get(p.chapter)?.append(card);
     }
   }
 
@@ -581,7 +598,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   ui.toGallery.addEventListener('click', showGallery);
   ui.share.addEventListener('click', () => {
     if (!picture) return;
-    ctx.share(`🐾 Разгадал котограмму «${picture.title}»! Угадаешь, кто прячется в следующей? Играй в «Котоломки»:`);
+    ctx.share(`🐾 Разгадал котограмму «${picture.title}»! Угадаешь, что спрятано в следующей? Играй в «Котоломки»:`);
   });
   ui.nextPicture.addEventListener('click', () => {
     const next = picture && nextUnsolved(picture);
@@ -624,7 +641,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
 export const nonogram: GameInfo = {
   id: 'nonogram',
   title: 'Котограммы',
-  tagline: 'Разгадай по числам, какой кот спрятался',
+  tagline: 'Разгадай по числам, что спрятано на картинке',
   icon: '🐾',
   async progressLabel(storage) {
     const progress = await loadProgress(storage);
