@@ -1,5 +1,6 @@
+import { copyText } from './clipboard';
 import { localGet, localSet } from './local-storage';
-import type { HapticKind, Platform, PlayerInfo } from './types';
+import type { HapticKind, HomeScreenStatus, Platform, PlayerInfo, ShareResult } from './types';
 
 const BG_COLOR = '#0b1020';
 const CLOUD_TIMEOUT_MS = 3000;
@@ -96,6 +97,37 @@ export class TelegramPlatform implements Platform {
     } else {
       button.hide();
     }
+  }
+
+  async share(text: string, url: string): Promise<ShareResult> {
+    // Окно Telegram «Переслать»: игрок выбирает чат, текст и ссылка уже подставлены
+    if (this.wa.isVersionAtLeast('6.1')) {
+      this.wa.openTelegramLink(
+        `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`,
+      );
+      return 'shared';
+    }
+    return copyText(`${text}\n${url}`);
+  }
+
+  homeScreenStatus(): Promise<HomeScreenStatus> {
+    if (!this.wa.isVersionAtLeast('8.0')) return Promise.resolve('unsupported');
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve('unsupported'), 2000);
+      try {
+        this.wa.checkHomeScreenStatus((status) => {
+          clearTimeout(timer);
+          resolve(status === 'added' ? 'added' : status === 'unsupported' ? 'unsupported' : 'available');
+        });
+      } catch {
+        clearTimeout(timer);
+        resolve('unsupported');
+      }
+    });
+  }
+
+  addToHomeScreen(): void {
+    if (this.wa.isVersionAtLeast('8.0')) this.wa.addToHomeScreen();
   }
 
   ready(): void {

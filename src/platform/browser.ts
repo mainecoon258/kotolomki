@@ -1,5 +1,6 @@
+import { copyText } from './clipboard';
 import { localGet, localSet } from './local-storage';
-import type { HapticKind, Platform, PlayerInfo } from './types';
+import type { HapticKind, HomeScreenStatus, Platform, PlayerInfo, ShareResult } from './types';
 
 /** Обычный браузер: прогресс хранится в самом браузере, аккаунта нет. */
 export class BrowserPlatform implements Platform {
@@ -41,6 +42,25 @@ export class BrowserPlatform implements Platform {
   setBackHandler(_handler: (() => void) | null): void {
     // В браузере кнопка «Назад» нарисована в самой игре
   }
+
+  async share(text: string, url: string): Promise<ShareResult> {
+    // На телефоне — системное окно «Поделиться», на компьютере обычно его нет — копируем
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ text, url });
+        return 'shared';
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return 'failed';
+      }
+    }
+    return copyText(`${text}\n${url}`);
+  }
+
+  async homeScreenStatus(): Promise<HomeScreenStatus> {
+    return 'unsupported';
+  }
+
+  addToHomeScreen(): void {}
 
   ready(): void {}
 }

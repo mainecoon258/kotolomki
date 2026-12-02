@@ -126,6 +126,7 @@ const TEMPLATE = `
       <p data-ref="winStats"></p>
       <p class="win-record" data-ref="winRecord" hidden>Новый рекорд!</p>
       <button type="button" class="btn primary" data-ref="next">Следующее</button>
+      <button type="button" class="btn share-btn" data-ref="share">${ICONS.share}<span>Поделиться</span></button>
       <button type="button" class="btn link" data-ref="otherDifficulty">Другая сложность</button>
       <button type="button" class="btn link" data-ref="winMenu">В меню</button>
     </div>
@@ -271,6 +272,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     winStats: r('winStats'),
     winRecord: r('winRecord'),
     next: r<HTMLButtonElement>('next'),
+    share: r<HTMLButtonElement>('share'),
     otherDifficulty: r<HTMLButtonElement>('otherDifficulty'),
     winMenu: r<HTMLButtonElement>('winMenu'),
     lost: r('lost'),
@@ -333,6 +335,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   /** Открытая подсказка: stage 1 — «где искать», stage 2 — объяснение по шагам цепочки (step). */
   let hintView: { hint: Hint; stage: 1 | 2; step: number } | null = null;
   let statsFilter: StatsFilter = 'all';
+  let shareText = '';
   let busy = false;
   let destroyed = false;
   let saveTimer = 0;
@@ -708,6 +711,9 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     if (mode !== 'off' && mistakes) parts.push(`ошибок: ${mistakes}`);
     ui.winStats.textContent = parts.join(' · ');
     ui.winRecord.hidden = !record;
+    shareText =
+      `🔢 Решил судоку «${DIFFICULTY_INFO[difficulty].name}» № ${number} за ${formatTime(elapsed)}` +
+      `${hints ? '' : ' без подсказок'}${record ? ' — мой рекорд!' : '.'} Сможешь быстрее? Играй в «Котоломки»:`;
     winTimer = window.setTimeout(() => {
       if (status === 'won') ui.win.hidden = false;
     }, 1100);
@@ -798,6 +804,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   ui.winMenu.addEventListener('click', () => ctx.exit());
   ui.lostMenu.addEventListener('click', () => ctx.exit());
   ui.next.addEventListener('click', () => void startNew(difficulty));
+  ui.share.addEventListener('click', () => ctx.share(shareText));
   ui.otherDifficulty.addEventListener('click', openPicker);
   ui.retry.addEventListener('click', restart);
   ui.lostNew.addEventListener('click', openPicker);

@@ -1,5 +1,6 @@
 import { ref } from '../../shell/dom';
 import { ICONS } from '../../shell/icons';
+import { plural } from '../../shell/plural';
 import type { GameContext, GameInfo, GameInstance } from '../types';
 import { Board } from './board';
 import { CHAPTERS, chapterOf, createLevel, type Chapter } from './levels';
@@ -46,6 +47,7 @@ const TEMPLATE = `
       <h2>Уровень пройден!</h2>
       <p data-ref="winStats"></p>
       <button type="button" class="btn primary" data-ref="next">Дальше</button>
+      <button type="button" class="btn share-btn" data-ref="share">${ICONS.share}<span>Поделиться</span></button>
       <button type="button" class="btn link" data-ref="winLevels">Уровни</button>
       <button type="button" class="btn link" data-ref="toMenu">В меню</button>
     </div>
@@ -92,6 +94,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     stars: r('stars'),
     winStats: r('winStats'),
     next: r<HTMLButtonElement>('next'),
+    share: r<HTMLButtonElement>('share'),
     winLevels: r<HTMLButtonElement>('winLevels'),
     toMenu: r<HTMLButtonElement>('toMenu'),
     levels: r('levels'),
@@ -118,6 +121,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   let solved = false;
   let destroyed = false;
   let winTimer = 0;
+  let shareText = '';
 
   const updateHud = () => {
     ui.level.textContent = String(level);
@@ -162,6 +166,9 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     void saveProgress(storage, progress);
 
     ui.winStats.textContent = `Ходов: ${moves} · цель: ${target}`;
+    shareText =
+      `⚡ Прошёл ${level}-й уровень «Искры» на ${'★'.repeat(stars)}${'☆'.repeat(3 - stars)} ` +
+      `за ${moves} ${plural(moves, ['ход', 'хода', 'ходов'])}. Сможешь лучше? Играй в «Котоломки»:`;
     Array.from(ui.stars.children).forEach((star, i) => star.classList.toggle('lit', i < stars));
     // Даём полюбоваться волной света, потом показываем итог
     winTimer = window.setTimeout(() => {
@@ -225,6 +232,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     updateHud();
   });
   ui.next.addEventListener('click', () => startLevel(level + 1));
+  ui.share.addEventListener('click', () => ctx.share(shareText));
   ui.back.addEventListener('click', () => ctx.exit());
   ui.toMenu.addEventListener('click', () => ctx.exit());
   ui.levelsOpen.addEventListener('click', openLevels);

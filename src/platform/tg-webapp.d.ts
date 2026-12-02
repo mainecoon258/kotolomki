@@ -52,6 +52,9 @@ declare global {
     setHeaderColor(color: string): void;
     setBackgroundColor(color: string): void;
     setBottomBarColor(color: string): void;
+    openTelegramLink(url: string): void;
+    addToHomeScreen(): void;
+    checkHomeScreenStatus(callback: (status: 'unsupported' | 'unknown' | 'added' | 'missed') => void): void;
     onEvent(event: 'viewportChanged', handler: () => void): void;
     offEvent(event: 'viewportChanged', handler: () => void): void;
   }

@@ -5,6 +5,12 @@
 
 export type HapticKind = 'tap' | 'success' | 'error';
 
+/** shared — открылось окно «поделиться», copied — ссылка скопирована, failed — не вышло или отменили. */
+export type ShareResult = 'shared' | 'copied' | 'failed';
+
+/** Ярлык игры на главном экране телефона (есть только в Telegram). */
+export type HomeScreenStatus = 'unsupported' | 'available' | 'added';
+
 export interface PlayerInfo {
   id: string;
   name: string;
@@ -26,6 +32,10 @@ export interface Platform {
   readonly hasNativeBack: boolean;
   /** Показать свою кнопку «Назад» с этим действием или скрыть её (null). */
   setBackHandler(handler: (() => void) | null): void;
+  /** Поделиться текстом и ссылкой (в Telegram — выбор чата, в браузере — системное окно или копирование). */
+  share(text: string, url: string): Promise<ShareResult>;
+  homeScreenStatus(): Promise<HomeScreenStatus>;
+  addToHomeScreen(): void;
   /** Игра загрузилась и готова к показу. */
   ready(): void;
 }

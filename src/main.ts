@@ -1,12 +1,20 @@
 import './style.css';
+import { TELEGRAM_APP_LINK } from './config';
 import { GAMES } from './games/registry';
 import type { GameInfo, GameInstance } from './games/types';
 import { createPlatform } from './platform';
+import { FeedbackPlatform } from './shell/feedback';
 import { renderMenu } from './shell/menu';
+import { loadSettings, saveSettings, type Settings } from './shell/settings';
 import { gameStorage } from './shell/storage';
+import { showToast } from './shell/toast';
 
 async function main(): Promise<void> {
-  const platform = await createPlatform();
+  const base = await createPlatform();
+  // Настройки грузим параллельно — меню не ждёт облака Telegram
+  let settings: Settings = { sound: true, vibration: true };
+  void loadSettings(base).then((loaded) => (settings = loaded));
+  const platform = new FeedbackPlatform(base, () => settings);
 
   // Высоту экрана берём у площадки: в Telegram она меньше окна браузера
   const applyHeight = () =>
@@ -17,6 +25,13 @@ async function main(): Promise<void> {
   const found = document.getElementById('app');
   if (!found) throw new Error('Нет элемента #app');
   const root: HTMLElement = found;
+
+  // Делимся ссылкой на бота, а если её ещё нет — адресом сайта (без параметров запуска Telegram)
+  const shareUrl = TELEGRAM_APP_LINK || `${location.origin}${location.pathname}`;
+  async function share(text: string): Promise<void> {
+    const result = await platform.share(text, shareUrl);
+    if (result === 'copied') showToast('Текст и ссылка скопированы — вставь их в чат');
+  }
 
   let current: GameInstance | null = null;
 
@@ -33,6 +48,12 @@ async function main(): Promise<void> {
       player: platform.player(),
       storageFor: (id) => gameStorage(platform, id),
       onOpen: openGame,
+      settings: () => settings,
+      onSettingsChange: (next) => {
+        settings = next;
+        void saveSettings(base, next);
+      },
+      homeScreen: { status: () => platform.homeScreenStatus(), add: () => platform.addToHomeScreen() },
     });
   }
 
@@ -40,7 +61,12 @@ async function main(): Promise<void> {
     closeCurrent();
     platform.haptic('tap');
     platform.setBackHandler(showMenu);
-    current = game.mount(root, { platform, storage: gameStorage(platform, game.id), exit: showMenu });
+    current = game.mount(root, {
+      platform,
+      storage: gameStorage(platform, game.id),
+      exit: showMenu,
+      share: (text) => void share(text),
+    });
   }
 
   showMenu();

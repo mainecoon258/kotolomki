@@ -58,8 +58,9 @@ const TEMPLATE = `
     <div class="hint-sheet reveal-sheet" data-ref="reveal" hidden>
       <div class="reveal-title" data-ref="revealTitle"></div>
       <p class="reveal-text" data-ref="revealText"></p>
-      <div class="hint-actions">
+      <div class="hint-actions reveal-actions">
         <button type="button" class="btn" data-ref="toGallery">Галерея</button>
+        <button type="button" class="btn share-icon" data-ref="share" aria-label="Поделиться">${ICONS.share}</button>
         <button type="button" class="btn primary" data-ref="nextPicture">Следующая</button>
       </div>
     </div>
@@ -109,6 +110,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     revealTitle: r('revealTitle'),
     revealText: r('revealText'),
     toGallery: r<HTMLButtonElement>('toGallery'),
+    share: r<HTMLButtonElement>('share'),
     nextPicture: r<HTMLButtonElement>('nextPicture'),
   };
   const { platform, storage } = ctx;
@@ -500,6 +502,10 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   ui.hint.addEventListener('click', useHint);
   ui.reset.addEventListener('click', resetBoard);
   ui.toGallery.addEventListener('click', showGallery);
+  ui.share.addEventListener('click', () => {
+    if (!picture) return;
+    ctx.share(`🐾 Разгадал котограмму «${picture.title}»! Угадаешь, кто прячется в следующей? Играй в «Котоломки»:`);
+  });
   ui.nextPicture.addEventListener('click', () => {
     const next = picture && nextUnsolved(picture);
     if (next) openPicture(next);

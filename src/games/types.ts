@@ -18,6 +18,8 @@ export interface GameContext {
   storage: GameStorage;
   /** Вернуться в меню сборника. */
   exit(): void;
+  /** Поделиться результатом: ссылку на сборник оболочка добавит сама. */
+  share(text: string): void;
 }
 
 export interface GameInstance {
