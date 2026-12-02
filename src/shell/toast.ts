@@ -16,3 +16,10 @@ export function showToast(text: string): void {
     if (toast) toast.hidden = true;
   }, 2600);
 }
+
+/** Убрать сообщение сразу — например, когда открывается окно победы. */
+export function hideToast(): void {
+  window.clearTimeout(timer);
+  const toast = document.querySelector<HTMLElement>('.app-toast');
+  if (toast) toast.hidden = true;
+}

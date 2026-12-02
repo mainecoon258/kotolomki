@@ -76,8 +76,7 @@ const TEMPLATE = `
     </div>
     <div class="game-title brand-title">Судоку</div>
     <div class="header-actions">
-      <button type="button" class="icon-btn" data-ref="statsOpen" aria-label="Статистика">${ICONS.chart}</button>
-      <button type="button" class="icon-btn" data-ref="newGame" aria-label="Новая игра">${ICONS.plus}</button>
+      <button type="button" class="pill-btn" data-ref="newGame">${ICONS.plus}<span>Новая</span></button>
     </div>
   </header>
 
@@ -104,7 +103,7 @@ const TEMPLATE = `
     <button type="button" class="tool" data-ref="undo">${ICONS.undo}<span>Отменить</span></button>
     <button type="button" class="tool" data-ref="erase">${ICONS.erase}<span>Стереть</span></button>
     <button type="button" class="tool" data-ref="notes">
-      ${ICONS.pencil}<span>Заметки</span><span class="tool-badge" data-ref="notesBadge">ВЫКЛ</span>
+      ${ICONS.pencil}<span>Заметки</span>
     </button>
     <button type="button" class="tool" data-ref="auto">${ICONS.grid}<span>Авто</span></button>
     <button type="button" class="tool" data-ref="hint">${ICONS.bulb}<span>Подсказка</span></button>
@@ -139,22 +138,31 @@ const TEMPLATE = `
           </button>`,
         ).join('')}
       </div>
-      <div class="setting">
-        <div class="setting-label">Проверка ошибок</div>
-        <div class="segmented" data-ref="modeSwitch">
-          ${MISTAKE_MODES.map((m) => `<button type="button" data-mode="${m}">${MODE_INFO[m].label}</button>`).join('')}
+      <!-- Редкие настройки свёрнуты: окно новой игры остаётся коротким -->
+      <details class="settings-fold">
+        <summary>
+          <span class="fold-title">Настройки игры</span>
+          <span class="fold-summary" data-ref="settingsSummary"></span>
+        </summary>
+        <div class="setting">
+          <div class="setting-label">Проверка ошибок</div>
+          <div class="segmented" data-ref="modeSwitch">
+            ${MISTAKE_MODES.map((m) => `<button type="button" data-mode="${m}">${MODE_INFO[m].label}</button>`).join('')}
+          </div>
+          <p class="setting-note" data-ref="modeNote"></p>
         </div>
-        <p class="setting-note" data-ref="modeNote"></p>
-      </div>
-      <div class="setting">
-        <div class="setting-label">Ввод</div>
-        <div class="segmented two" data-ref="inputSwitch">
-          ${INPUT_UI.map((m) => `<button type="button" data-input="${m.id}">${m.label}</button>`).join('')}
+        <div class="setting">
+          <div class="setting-label">Ввод</div>
+          <div class="segmented two" data-ref="inputSwitch">
+            ${INPUT_UI.map((m) => `<button type="button" data-input="${m.id}">${m.label}</button>`).join('')}
+          </div>
+          <p class="setting-note" data-ref="inputNote"></p>
         </div>
-        <p class="setting-note" data-ref="inputNote"></p>
+      </details>
+      <div class="link-row">
+        <button type="button" class="btn link" data-ref="pickerStats">Статистика</button>
+        <button type="button" class="btn link" data-ref="pickerCancel">Продолжить</button>
       </div>
-      <button type="button" class="btn link" data-ref="pickerStats">Статистика</button>
-      <button type="button" class="btn link" data-ref="pickerCancel">Продолжить текущую</button>
     </div>
   </div>
 
@@ -165,8 +173,10 @@ const TEMPLATE = `
       <p class="win-record" data-ref="winRecord" hidden>Новый рекорд!</p>
       <button type="button" class="btn primary" data-ref="next">Следующее</button>
       <button type="button" class="btn share-btn" data-ref="share">${ICONS.share}<span>Поделиться</span></button>
-      <button type="button" class="btn link" data-ref="otherDifficulty">Другая сложность</button>
-      <button type="button" class="btn link" data-ref="winMenu">В меню</button>
+      <div class="link-row">
+        <button type="button" class="btn link" data-ref="otherDifficulty">Другая сложность</button>
+        <button type="button" class="btn link" data-ref="winMenu">В меню</button>
+      </div>
     </div>
   </div>
 
@@ -295,7 +305,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     undo: r<HTMLButtonElement>('undo'),
     erase: r<HTMLButtonElement>('erase'),
     notes: r<HTMLButtonElement>('notes'),
-    notesBadge: r('notesBadge'),
+    settingsSummary: r('settingsSummary'),
     auto: r<HTMLButtonElement>('auto'),
     hint: r<HTMLButtonElement>('hint'),
     numpad: r('numpad'),
@@ -323,7 +333,6 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     lostNew: r<HTMLButtonElement>('lostNew'),
     lostMenu: r<HTMLButtonElement>('lostMenu'),
     loading: r('loading'),
-    statsOpen: r<HTMLButtonElement>('statsOpen'),
     statsView: r('statsView'),
     statsFilter: r('statsFilter'),
     statsBody: r('statsBody'),
@@ -467,7 +476,8 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     }
 
     ui.notes.classList.toggle('active', notesMode);
-    ui.notesBadge.textContent = notesMode ? 'ВКЛ' : 'ВЫКЛ';
+    // В режиме заметок цифры внизу становятся «карандашными» — видно, что ставятся заметки
+    ui.numpad.classList.toggle('notes-mode', notesMode);
     ui.hint.classList.toggle('active', hintView !== null);
     ui.undo.disabled = status !== 'playing' || undoStack.length === 0;
     ui.mistakesBox.hidden = mode === 'off';
@@ -607,7 +617,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
         target: () => unionRect(ui.notes, ui.auto),
       },
       {
-        text: 'Застрял — «Подсказка» покажет, где искать, и объяснит почему. Новая игра и сложность — кнопка «+» вверху.',
+        text: 'Застрял — «Подсказка» покажет, где искать, и объяснит почему. Другая сложность и статистика — кнопка «Новая» вверху.',
         target: () => ui.hint,
       },
     );
@@ -878,6 +888,9 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     ui.modeNote.textContent = MODE_INFO[mistakeMode].note;
     ui.variantNote.textContent = VARIANTS_UI.find((x) => x.id === v)?.note ?? '';
     ui.inputNote.textContent = INPUT_UI.find((x) => x.id === inputMode)?.note ?? '';
+    // Коротко о текущих настройках — видно, даже когда блок свёрнут
+    const modeShort = { off: 'без проверки', show: 'ошибки подсвечены', limit: '3 ошибки' }[mistakeMode];
+    ui.settingsSummary.textContent = `${modeShort} · ${inputMode === 'cell' ? 'клетка → цифра' : 'цифра → клетки'}`;
   }
 
   /** Режим «сначала цифра» включён (во время обучения — всегда обычный ввод). */
@@ -952,7 +965,6 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   ui.hintClose.addEventListener('click', closeHint);
   ui.newGame.addEventListener('click', openPicker);
   ui.help.addEventListener('click', startTutorial);
-  ui.statsOpen.addEventListener('click', openStats);
   ui.pickerStats.addEventListener('click', openStats);
   ui.statsClose.addEventListener('click', () => {
     ui.statsView.hidden = true;

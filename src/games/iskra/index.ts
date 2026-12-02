@@ -6,7 +6,7 @@ import type { GameContext, GameInfo, GameInstance } from '../types';
 import { Board } from './board';
 import { CHAPTERS, chapterOf, createLevel, type Chapter } from './levels';
 import { freshProgress, loadProgress, saveProgress, totalStars, type IskraProgress } from './progress';
-import { showToast } from '../../shell/toast';
+import { hideToast, showToast } from '../../shell/toast';
 import {
   hintTile,
   isSolved,
@@ -29,20 +29,27 @@ const TEMPLATE = `
       <button type="button" class="icon-btn" data-ref="back" aria-label="В меню">${ICONS.back}</button>
       <button type="button" class="icon-btn" data-ref="help" aria-label="Как играть">${ICONS.help}</button>
     </div>
-    <div class="game-title brand-title">Искра</div>
+    <div class="game-title-wrap">
+      <div class="game-title brand-title">Искра</div>
+      <div class="game-subtitle" data-ref="chapter"></div>
+    </div>
     <div class="header-actions">
-      <button type="button" class="icon-btn" data-ref="levelsOpen" aria-label="Уровни">${ICONS.grid}</button>
+      <button type="button" class="pill-btn" data-ref="levelsOpen">${ICONS.grid}<span>Уровни</span></button>
     </div>
   </header>
 
-  <div class="game-stats">
+  <div class="game-stats stats-three">
     <div class="stat">
-      <span class="stat-label" data-ref="chapter">Уровень</span>
+      <span class="stat-label">Уровень</span>
       <span class="stat-value" data-ref="level">–</span>
     </div>
+    <div class="stat stat-center">
+      <span class="stat-label">Будет звёзд</span>
+      <span class="stars-live" data-ref="starsLive"><span>★</span><span>★</span><span>★</span></span>
+    </div>
     <div class="stat stat-right">
-      <span class="stat-label" data-ref="movesLabel">Ходы</span>
-      <span class="stat-value" data-ref="moves">0</span>
+      <span class="stat-label">Ходы</span>
+      <span class="stat-value"><span data-ref="moves">0</span><span class="stat-sub" data-ref="target"></span></span>
     </div>
   </div>
 
@@ -56,7 +63,7 @@ const TEMPLATE = `
 
   <footer class="bottombar">
     <button type="button" class="btn with-icon" data-ref="hintBtn">${ICONS.bulb}<span>Подсказка</span></button>
-    <button type="button" class="btn" data-ref="reset">Заново</button>
+    <button type="button" class="btn with-icon" data-ref="reset">${ICONS.restart}<span>Заново</span></button>
   </footer>
 
   <div class="overlay" data-ref="win" hidden>
@@ -66,8 +73,10 @@ const TEMPLATE = `
       <p data-ref="winStats"></p>
       <button type="button" class="btn primary" data-ref="next">Дальше</button>
       <button type="button" class="btn share-btn" data-ref="share">${ICONS.share}<span>Поделиться</span></button>
-      <button type="button" class="btn link" data-ref="winLevels">Уровни</button>
-      <button type="button" class="btn link" data-ref="toMenu">В меню</button>
+      <div class="link-row">
+        <button type="button" class="btn link" data-ref="winLevels">Уровни</button>
+        <button type="button" class="btn link" data-ref="toMenu">В меню</button>
+      </div>
     </div>
   </div>
 
@@ -103,8 +112,9 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     levelsOpen: r<HTMLButtonElement>('levelsOpen'),
     chapter: r('chapter'),
     level: r('level'),
-    movesLabel: r('movesLabel'),
     moves: r('moves'),
+    target: r('target'),
+    starsLive: r('starsLive'),
     board: r<HTMLCanvasElement>('board'),
     boardWrap: r('boardWrap'),
     hint: r('hint'),
@@ -150,6 +160,10 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   const updateHud = () => {
     ui.level.textContent = String(level);
     ui.moves.textContent = String(moves);
+    ui.target.textContent = ` / ${target}`;
+    // Сколько звёзд выйдет, если закончить прямо сейчас (гаснут по мере того, как ходов становится больше)
+    const stars = starsFor(Math.max(moves, 1), target);
+    Array.from(ui.starsLive.children).forEach((star, i) => star.classList.toggle('lit', i < stars));
   };
 
   function startLevel(n: number): void {
@@ -173,7 +187,6 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     ui.hint.hidden = n > 2;
     const chapter = chapterOf(n);
     ui.chapter.textContent = chapter.title;
-    ui.movesLabel.textContent = `Ходы · цель ${target}`;
     updateHud();
     if (chapter.intro && !progress.seen.includes(chapter.id)) showIntro(chapter);
   }
@@ -224,7 +237,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
           target: () => ui.board,
         },
         {
-          text: 'Чем меньше ходов, тем больше звёзд — цель написана вверху. Все уровни и звёзды — за этой кнопкой.',
+          text: 'Чем меньше ходов, тем больше звёзд: вверху видно, сколько звёзд выйдет сейчас, и цель по ходам. Все уровни — за этой кнопкой.',
           target: () => ui.levelsOpen,
         },
       ],
@@ -261,7 +274,10 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     Array.from(ui.stars.children).forEach((star, i) => star.classList.toggle('lit', i < stars));
     // Даём полюбоваться волной света, потом показываем итог
     winTimer = window.setTimeout(() => {
-      if (solved && puzzle === p) ui.win.hidden = false;
+      if (solved && puzzle === p) {
+        hideToast();
+        ui.win.hidden = false;
+      }
     }, 900);
   }
 
@@ -317,8 +333,9 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     board.flash(i);
     updateHud();
     platform.haptic('tap');
-    showToast('Эта плитка встала на место и закреплена — её больше не повернуть.');
+    // Если подсказка завершила уровень — сразу окно победы, без лишней плашки поверх
     if (isSolved(puzzle)) finishLevel(puzzle);
+    else showToast('Эта плитка встала на место и закреплена — её больше не повернуть.');
   }
 
   board.onTap = (index) => {

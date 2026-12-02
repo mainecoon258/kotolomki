@@ -74,8 +74,8 @@ export function renderMenu(root: HTMLElement, opts: MenuOptions): void {
         <span class="game-text">
           <span class="game-name" data-ref="name"></span>
           <span class="game-tagline" data-ref="tagline"></span>
+          <span class="game-progress" data-ref="progress"></span>
         </span>
-        <span class="game-progress" data-ref="progress"></span>
       </button>`;
     ref(item, 'icon').textContent = game.icon;
     ref(item, 'name').textContent = game.title;

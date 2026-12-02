@@ -642,7 +642,7 @@ export const nonogram: GameInfo = {
   id: 'nonogram',
   title: 'Котограммы',
   tagline: 'Разгадай по числам, что спрятано на картинке',
-  icon: '🐾',
+  icon: '🐱',
   async progressLabel(storage) {
     const progress = await loadProgress(storage);
     return progress.solved.length ? `${progress.solved.length} из ${PICTURES.length}` : null;
