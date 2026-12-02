@@ -21,7 +21,7 @@ export function findHint(s: SudokuState, selected: number): Hint | null {
   if (selected >= 0 && isWrong(selected)) return { kind: 'error', cell: selected };
   for (let i = 0; i < CELLS; i++) if (isWrong(i)) return { kind: 'error', cell: i };
 
-  const board = boardFrom(s.values);
+  const board = boardFrom(s.values, s.geo);
   if (board.left === 0) return null;
   const steps: Step[] = [];
   while (steps.length < MAX_CHAIN) {

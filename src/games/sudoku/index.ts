@@ -4,7 +4,7 @@ import { ICONS } from '../../shell/icons';
 import type { GameContext, GameInfo, GameInstance } from '../types';
 import { explainStep, techniqueName, whereText } from './explain';
 import { DIFFICULTIES, GENERATOR_VERSION, generateSudoku, type Difficulty } from './generator';
-import { CELLS, COL_OF, ROW_OF, UNITS, isPeer } from './grid';
+import { CELLS, COL_OF, ROW_OF, UNITS, geometryFor, type Variant } from './grid';
 import { findHint, type Hint } from './hint';
 import {
   MISTAKE_MODES,
@@ -17,11 +17,34 @@ import {
   saveProgress,
   totalStats,
   type DifficultyStats,
+  type InputMode,
   type MistakeMode,
   type SavedGame,
   type SudokuProgress,
 } from './progress';
 import * as rules from './state';
+
+const VARIANTS_UI: { id: Variant; label: string; note: string }[] = [
+  { id: 'classic', label: 'Классика', note: 'Цифры не повторяются в строках, столбцах и квадратах 3×3.' },
+  {
+    id: 'diagonal',
+    label: 'Диагональ ✕',
+    note: 'Ещё и на обеих больших диагоналях цифры не повторяются — они подсвечены на поле.',
+  },
+];
+
+const INPUT_UI: { id: InputMode; label: string; note: string }[] = [
+  { id: 'cell', label: 'Клетка → цифра', note: 'Выбери клетку, потом нажми цифру.' },
+  {
+    id: 'digit',
+    label: 'Цифра → клетки',
+    note: 'Нажми цифру — она останется выбранной, и каждое касание клетки поставит её.',
+  },
+];
+
+/** Клетки на больших диагоналях — через них в диагональном варианте проходит линия. */
+const ON_MAIN = Array.from({ length: CELLS }, (_, i) => ROW_OF[i] === COL_OF[i]);
+const ON_ANTI = Array.from({ length: CELLS }, (_, i) => ROW_OF[i] + COL_OF[i] === 8);
 
 const DIFFICULTY_INFO: Record<Difficulty, { name: string; about: string }> = {
   beginner: { name: 'Новичок', about: 'Только самые очевидные ходы' },
@@ -101,6 +124,10 @@ const TEMPLATE = `
   <div class="overlay" data-ref="picker" hidden>
     <div class="card picker-card">
       <h2>Новая игра</h2>
+      <div class="segmented two" data-ref="variantSwitch">
+        ${VARIANTS_UI.map((v) => `<button type="button" data-variant="${v.id}">${v.label}</button>`).join('')}
+      </div>
+      <p class="setting-note variant-note" data-ref="variantNote"></p>
       <div class="choices">
         ${DIFFICULTIES.map(
           (d) => `<button type="button" class="choice" data-diff="${d}">
@@ -118,6 +145,13 @@ const TEMPLATE = `
           ${MISTAKE_MODES.map((m) => `<button type="button" data-mode="${m}">${MODE_INFO[m].label}</button>`).join('')}
         </div>
         <p class="setting-note" data-ref="modeNote"></p>
+      </div>
+      <div class="setting">
+        <div class="setting-label">Ввод</div>
+        <div class="segmented two" data-ref="inputSwitch">
+          ${INPUT_UI.map((m) => `<button type="button" data-input="${m.id}">${m.label}</button>`).join('')}
+        </div>
+        <p class="setting-note" data-ref="inputNote"></p>
       </div>
       <button type="button" class="btn link" data-ref="pickerStats">Статистика</button>
       <button type="button" class="btn link" data-ref="pickerCancel">Продолжить текущую</button>
@@ -272,6 +306,10 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     picker: r('picker'),
     modeSwitch: r('modeSwitch'),
     modeNote: r('modeNote'),
+    variantSwitch: r('variantSwitch'),
+    variantNote: r('variantNote'),
+    inputSwitch: r('inputSwitch'),
+    inputNote: r('inputNote'),
     pickerCancel: r<HTMLButtonElement>('pickerCancel'),
     win: r('win'),
     winStats: r('winStats'),
@@ -330,7 +368,10 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   let status: Status = 'idle';
   let difficulty: Difficulty = 'easy';
   let number = 1;
+  let variant: Variant = 'classic';
   let mode: MistakeMode = 'show';
+  /** Режим «сначала цифра»: выбранная цифра (0 — не выбрана). */
+  let armed = 0;
   let mistakes = 0;
   let selected = -1;
   let notesMode = false;
@@ -368,15 +409,16 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
       marks.target = hint.cell;
       return marks;
     }
+    const units = state?.geo.units ?? UNITS;
     const final = hint.steps[hint.steps.length - 1];
     if (stage === 1) {
       if (final.technique === 'nakedSingle') marks.target = hint.cell;
-      else for (const c of UNITS[final.units[0]]) marks.unit.add(c);
+      else for (const c of units[final.units[0]]) marks.unit.add(c);
       return marks;
     }
     // Подсвечиваем только текущий шаг цепочки, чтобы было видно, о чём речь
     const step = hint.steps[hintView.step];
-    for (const u of step.units) for (const c of UNITS[u]) marks.unit.add(c);
+    for (const u of step.units) for (const c of units[u]) marks.unit.add(c);
     for (const c of step.pattern) marks.pattern.add(c);
     for (const e of step.eliminate) marks.elim.add(e.cell);
     if (step === final) marks.target = hint.cell;
@@ -386,16 +428,20 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   function render(): void {
     const s = state;
     if (!s) return;
-    const bad = rules.conflicts(s.values);
+    const bad = rules.conflicts(s.values, s.geo);
     const marks = hintMarks();
     const showSelection = !hintView && status === 'playing';
-    const focus = showSelection && selected >= 0 ? s.values[selected] : 0;
+    // В режиме «сначала цифра» подсвечиваем все клетки с выбранной цифрой
+    const focus = showSelection ? armed || (selected >= 0 ? s.values[selected] : 0) : 0;
+    const diagonal = s.geo.variant === 'diagonal';
     for (let i = 0; i < CELLS; i++) {
       const v = s.values[i];
       const cl = cells[i].classList;
       cl.toggle('given', rules.isGiven(s, i));
+      cl.toggle('diag-main', diagonal && ON_MAIN[i]);
+      cl.toggle('diag-anti', diagonal && ON_ANTI[i]);
       cl.toggle('selected', showSelection && i === selected);
-      cl.toggle('peer', showSelection && selected >= 0 && isPeer(selected, i));
+      cl.toggle('peer', showSelection && selected >= 0 && s.geo.isPeer(selected, i));
       cl.toggle('same', focus !== 0 && v === focus && i !== selected);
       cl.toggle('conflict', bad[i]);
       cl.toggle('wrong', mode !== 'off' && isWrong(s, i));
@@ -415,6 +461,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     const left = rules.remaining(s.values);
     for (let d = 1; d <= 9; d++) {
       numButtons[d].classList.toggle('done', left[d] <= 0);
+      numButtons[d].classList.toggle('armed', armed === d);
       const label = numButtons[d].querySelector('.num-left');
       if (label) label.textContent = left[d] > 0 ? String(left[d]) : '';
     }
@@ -444,7 +491,8 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
       return;
     }
     const v = selected >= 0 ? state.values[selected] : 0;
-    const bad = v !== 0 && (rules.conflicts(state.values)[selected] || (mode !== 'off' && isWrong(state, selected)));
+    const bad =
+      v !== 0 && (rules.conflicts(state.values, state.geo)[selected] || (mode !== 'off' && isWrong(state, selected)));
     platform.haptic(bad ? 'error' : 'tap');
   }
 
@@ -672,12 +720,14 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     ui.lost.hidden = true;
     ui.loading.hidden = false;
     await letPaint();
-    const { puzzle, solution } = generateSudoku(d, n);
+    const v: Variant = saved ? (saved.variant ?? 'classic') : progress.settings.variant;
+    const { puzzle, solution } = generateSudoku(d, n, v);
     ui.loading.hidden = true;
     busy = false;
     if (destroyed) return;
 
-    const s = rules.createState(puzzle, solution);
+    const s = rules.createState(puzzle, solution, geometryFor(v));
+    variant = v;
     const savedValues = saved && decodeValues(saved.values);
     const savedNotes = saved && decodeNotes(saved.notes);
     if (savedValues && savedNotes) {
@@ -692,7 +742,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     elapsed = saved?.time ?? 0;
     hints = saved?.hints ?? 0;
     resetPlay();
-    ui.diffName.textContent = DIFFICULTY_INFO[d].name;
+    ui.diffName.textContent = `${DIFFICULTY_INFO[d].name}${v === 'diagonal' ? ' · диагональ' : ''}`;
     ui.puzzleNo.textContent = `№ ${n}`;
     render();
     maybeStartTutorial();
@@ -702,6 +752,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     status = 'playing';
     selected = -1;
     notesMode = false;
+    armed = 0;
     undoStack = [];
     hintView = null;
     ui.hintSheet.hidden = true;
@@ -727,7 +778,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   /** После проигрыша — та же задача с чистого листа. */
   function restart(): void {
     if (!state) return;
-    state = rules.createState(state.puzzle, state.solution);
+    state = rules.createState(state.puzzle, state.solution, state.geo);
     stats().started++;
     mistakes = 0;
     elapsed = 0;
@@ -754,6 +805,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
             hints,
             mode,
             mistakes,
+            variant,
           };
     void saveProgress(storage, progress);
   }
@@ -793,7 +845,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     ui.winStats.textContent = parts.join(' · ');
     ui.winRecord.hidden = !record;
     shareText =
-      `🔢 Решил судоку «${DIFFICULTY_INFO[difficulty].name}» № ${number} за ${formatTime(elapsed)}` +
+      `🔢 Решил ${variant === 'diagonal' ? 'диагональное ' : ''}судоку «${DIFFICULTY_INFO[difficulty].name}» № ${number} за ${formatTime(elapsed)}` +
       `${hints ? '' : ' без подсказок'}${record ? ' — мой рекорд!' : '.'} Сможешь быстрее? Играй в «Котоломки»:`;
     winTimer = window.setTimeout(() => {
       if (status === 'won') ui.win.hidden = false;
@@ -812,13 +864,24 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     ui.lost.hidden = false;
   }
 
+  /** Переключатели в окне новой игры: вариант, проверка ошибок, способ ввода. */
   function renderModeSwitch(): void {
-    const current = progress.settings.mistakeMode;
-    for (const button of ui.modeSwitch.querySelectorAll<HTMLElement>('[data-mode]')) {
-      button.classList.toggle('active', button.dataset.mode === current);
-    }
-    ui.modeNote.textContent = MODE_INFO[current].note;
+    const { mistakeMode, variant: v, inputMode } = progress.settings;
+    const mark = (box: HTMLElement, attr: string, value: string) => {
+      for (const button of box.querySelectorAll<HTMLElement>(`[data-${attr}]`)) {
+        button.classList.toggle('active', button.dataset[attr] === value);
+      }
+    };
+    mark(ui.modeSwitch, 'mode', mistakeMode);
+    mark(ui.variantSwitch, 'variant', v);
+    mark(ui.inputSwitch, 'input', inputMode);
+    ui.modeNote.textContent = MODE_INFO[mistakeMode].note;
+    ui.variantNote.textContent = VARIANTS_UI.find((x) => x.id === v)?.note ?? '';
+    ui.inputNote.textContent = INPUT_UI.find((x) => x.id === inputMode)?.note ?? '';
   }
+
+  /** Режим «сначала цифра» включён (во время обучения — всегда обычный ввод). */
+  const digitFirst = () => progress.settings.inputMode === 'digit' && !stopCoach;
 
   function openPicker(): void {
     closeHint();
@@ -852,11 +915,33 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     const cell = (e.target as HTMLElement).closest<HTMLElement>('.scell');
     if (!cell) return;
     e.preventDefault();
-    select(Number(cell.dataset.index));
+    const index = Number(cell.dataset.index);
+    if (digitFirst() && state && status === 'playing') {
+      // Касание открытой цифры выбирает её; касание своей клетки ставит выбранную цифру
+      if (rules.isGiven(state, index)) {
+        armed = state.values[index];
+        select(index);
+        return;
+      }
+      if (armed) {
+        select(index);
+        enterDigit(armed);
+        return;
+      }
+    }
+    select(index);
   });
   ui.numpad.addEventListener('click', (e) => {
     const button = (e.target as HTMLElement).closest<HTMLElement>('.num');
-    if (button) enterDigit(Number(button.dataset.digit));
+    if (!button) return;
+    const digit = Number(button.dataset.digit);
+    if (digitFirst()) {
+      armed = armed === digit ? 0 : digit;
+      platform.haptic('tap');
+      render();
+      return;
+    }
+    enterDigit(digit);
   });
   ui.undo.addEventListener('click', undo);
   ui.erase.addEventListener('click', eraseSelected);
@@ -901,6 +986,22 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     if (modeButton) {
       progress.settings.mistakeMode = modeButton.dataset.mode as MistakeMode;
       renderModeSwitch();
+      void saveProgress(storage, progress);
+      return;
+    }
+    const variantButton = target.closest<HTMLElement>('[data-variant]');
+    if (variantButton) {
+      progress.settings.variant = variantButton.dataset.variant as Variant;
+      renderModeSwitch();
+      void saveProgress(storage, progress);
+      return;
+    }
+    const inputButton = target.closest<HTMLElement>('[data-input]');
+    if (inputButton) {
+      progress.settings.inputMode = inputButton.dataset.input as InputMode;
+      armed = 0;
+      renderModeSwitch();
+      render();
       void saveProgress(storage, progress);
     }
   });

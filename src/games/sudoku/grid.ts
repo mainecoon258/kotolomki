@@ -48,12 +48,57 @@ export function unitLabel(unit: number, form: 'in' | 'of'): string {
   const n = (unit % 9) + 1;
   if (unit < 9) return form === 'in' ? `в строке ${n}` : `строки ${n}`;
   if (unit < 18) return form === 'in' ? `в столбце ${n}` : `столбца ${n}`;
-  return form === 'in' ? `в квадрате ${n}` : `квадрата ${n}`;
+  if (unit < 27) return form === 'in' ? `в квадрате ${n}` : `квадрата ${n}`;
+  const arrow = unit === 27 ? '↘' : '↙';
+  return form === 'in' ? `на диагонали ${arrow}` : `диагонали ${arrow}`;
 }
 
 export function isPeer(a: number, b: number): boolean {
   return a !== b && (ROW_OF[a] === ROW_OF[b] || COL_OF[a] === COL_OF[b] || BOX_OF[a] === BOX_OF[b]);
 }
+
+// ---------- Варианты судоку ----------
+
+export const VARIANTS = ['classic', 'diagonal'] as const;
+export type Variant = (typeof VARIANTS)[number];
+
+/**
+ * Геометрия варианта: какие группы клеток не должны содержать повторов.
+ * В классике их 27; в диагональном судоку добавляются две диагонали (группы 27 и 28).
+ */
+export interface Geometry {
+  variant: Variant;
+  units: readonly (readonly number[])[];
+  /** Группы, в которые входит клетка. */
+  unitsOf: readonly (readonly number[])[];
+  /** Клетки, которые «видят» данную (общая группа). */
+  peers: readonly (readonly number[])[];
+  isPeer(a: number, b: number): boolean;
+}
+
+function makeGeometry(variant: Variant, units: readonly (readonly number[])[]): Geometry {
+  const unitsOf = Array.from({ length: CELLS }, () => [] as number[]);
+  units.forEach((unit, u) => unit.forEach((c) => unitsOf[c].push(u)));
+  const sees = new Uint8Array(CELLS * CELLS);
+  for (const unit of units) for (const a of unit) for (const b of unit) if (a !== b) sees[a * CELLS + b] = 1;
+  const peers = Array.from({ length: CELLS }, (_, a) => {
+    const list: number[] = [];
+    for (let b = 0; b < CELLS; b++) if (sees[a * CELLS + b]) list.push(b);
+    return list;
+  });
+  return { variant, units, unitsOf, peers, isPeer: (a, b) => sees[a * CELLS + b] === 1 };
+}
+
+/** Главная (↘) и побочная (↙) диагонали. */
+export const DIAGONALS: readonly (readonly number[])[] = [
+  Array.from({ length: 9 }, (_, k) => k * 9 + k),
+  Array.from({ length: 9 }, (_, k) => k * 9 + (8 - k)),
+];
+
+export const CLASSIC: Geometry = makeGeometry('classic', UNITS);
+export const DIAGONAL: Geometry = makeGeometry('diagonal', [...UNITS, ...DIAGONALS]);
+
+export const geometryFor = (variant: Variant): Geometry => (variant === 'diagonal' ? DIAGONAL : CLASSIC);
 
 export function bitCount(mask: number): number {
   let count = 0;

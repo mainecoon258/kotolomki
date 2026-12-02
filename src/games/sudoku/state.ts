@@ -1,7 +1,9 @@
-import { ALL_DIGITS, CELLS, PEERS } from './grid';
+import { ALL_DIGITS, CELLS, CLASSIC, type Geometry } from './grid';
 
 /** Текущая партия. Все массивы — по 81 элементу. */
 export interface SudokuState {
+  /** Вариант поля: какие группы клеток не должны содержать повторов. */
+  geo: Geometry;
   /** Открытые цифры задачи (их менять нельзя), 0 — пусто. */
   puzzle: number[];
   solution: number[];
@@ -11,15 +13,15 @@ export interface SudokuState {
   notes: number[];
 }
 
-export function createState(puzzle: number[], solution: number[]): SudokuState {
-  return { puzzle, solution, values: puzzle.slice(), notes: new Array<number>(CELLS).fill(0) };
+export function createState(puzzle: number[], solution: number[], geo: Geometry = CLASSIC): SudokuState {
+  return { geo, puzzle, solution, values: puzzle.slice(), notes: new Array<number>(CELLS).fill(0) };
 }
 
 export const isGiven = (s: SudokuState, i: number) => s.puzzle[i] !== 0;
 
 /**
  * Поставить цифру. Повторное нажатие той же цифры убирает её.
- * Заодно стирает эту цифру из заметок в строке, столбце и квадрате — как делают на бумаге.
+ * Заодно стирает эту цифру из заметок во всех группах клетки — как делают на бумаге.
  */
 export function placeDigit(s: SudokuState, i: number, digit: number): void {
   if (isGiven(s, i)) return;
@@ -30,7 +32,7 @@ export function placeDigit(s: SudokuState, i: number, digit: number): void {
   s.values[i] = digit;
   s.notes[i] = 0;
   const bit = 1 << digit;
-  for (const p of PEERS[i]) s.notes[p] &= ~bit;
+  for (const p of s.geo.peers[i]) s.notes[p] &= ~bit;
 }
 
 export function toggleNote(s: SudokuState, i: number, digit: number): void {
@@ -39,12 +41,12 @@ export function toggleNote(s: SudokuState, i: number, digit: number): void {
   s.notes[i] ^= 1 << digit;
 }
 
-/** Автозаметки: в каждую пустую клетку — все цифры, которых ещё нет в её строке, столбце и квадрате. */
+/** Автозаметки: в каждую пустую клетку — все цифры, которых ещё нет в её группах. */
 export function autoNotes(s: SudokuState): void {
   for (let i = 0; i < CELLS; i++) {
     if (s.values[i]) continue;
     let used = 0;
-    for (const p of PEERS[i]) if (s.values[p]) used |= 1 << s.values[p];
+    for (const p of s.geo.peers[i]) if (s.values[p]) used |= 1 << s.values[p];
     s.notes[i] = ALL_DIGITS & ~used;
   }
 }
@@ -55,9 +57,9 @@ export function erase(s: SudokuState, i: number): void {
   s.notes[i] = 0;
 }
 
-/** Клетки, где цифра повторяется в своей строке, столбце или квадрате. */
-export function conflicts(values: readonly number[]): boolean[] {
-  return values.map((v, i) => v !== 0 && PEERS[i].some((p) => values[p] === v));
+/** Клетки, где цифра повторяется в одной из своих групп. */
+export function conflicts(values: readonly number[], geo: Geometry = CLASSIC): boolean[] {
+  return values.map((v, i) => v !== 0 && geo.peers[i].some((p) => values[p] === v));
 }
 
 /** Сколько раз каждую цифру ещё нужно поставить (индекс = цифра). */

@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { CHAPTERS, chapterOf, configFor, createLevel } from './levels';
-import { bitCount, isSolved, maskAt, neighbor, owners, par, rotateMask, starsFor, turnsToSolve } from './puzzle';
+import {
+  bitCount,
+  hintTile,
+  isSolved,
+  maskAt,
+  neighbor,
+  networkDistances,
+  owners,
+  par,
+  rotateMask,
+  starsFor,
+  turnsToSolve,
+} from './puzzle';
 
 describe('rotateMask', () => {
   it('поворачивает выходы по часовой стрелке', () => {
@@ -78,6 +90,26 @@ describe('поле без краёв', () => {
     const n = p.size;
     expect(neighbor(p, n - 1, 1)).toBe(0);
     expect(neighbor(p, 0, 0)).toBe((n - 1) * n);
+  });
+});
+
+describe('подсказка', () => {
+  it.each([1, 15, 30, 45, 60])('уровень %i проходится одними подсказками, начиная от ядра', (n) => {
+    const p = createLevel(n);
+    const used = new Set<number>();
+    let previous = -1;
+    for (let guard = 0; guard < p.size * p.size && !isSolved(p); guard++) {
+      const i = hintTile(p, used);
+      expect(i).toBeGreaterThanOrEqual(0);
+      // Подсказки идут от ядра наружу: каждая не ближе предыдущей
+      const dist = networkDistances(p)[i];
+      expect(dist).toBeGreaterThanOrEqual(previous);
+      previous = dist;
+      p.turns[i] += turnsToSolve(p.base[i], p.turns[i]);
+      used.add(i);
+    }
+    expect(isSolved(p)).toBe(true);
+    expect(hintTile(p, used)).toBe(-1);
   });
 });
 

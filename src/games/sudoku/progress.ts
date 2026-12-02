@@ -1,6 +1,14 @@
 import type { GameStorage } from '../types';
 import { DIFFICULTIES, GENERATOR_VERSION, type Difficulty } from './generator';
-import { CELLS } from './grid';
+import { CELLS, VARIANTS, type Variant } from './grid';
+
+/**
+ * Способ ввода:
+ * cell  — выбрал клетку, потом нажал цифру;
+ * digit — выбрал цифру, потом касаешься клеток, и она встаёт в каждую.
+ */
+export const INPUT_MODES = ['cell', 'digit'] as const;
+export type InputMode = (typeof INPUT_MODES)[number];
 
 /**
  * Проверка ошибок:
@@ -25,6 +33,8 @@ export interface SavedGame {
   hints: number;
   mode: MistakeMode;
   mistakes: number;
+  /** Вариант поля; в старых сохранениях его нет — значит, классика. */
+  variant?: Variant;
 }
 
 /** Статистика одной сложности. Время — в секундах. */
@@ -68,7 +78,7 @@ export interface SudokuProgress {
   /** Лучшее время в секундах (только без подсказок). */
   bestTime: Partial<Record<Difficulty, number>>;
   current: SavedGame | null;
-  settings: { mistakeMode: MistakeMode };
+  settings: { mistakeMode: MistakeMode; variant: Variant; inputMode: InputMode };
 }
 
 export function emptyStats(): DifficultyStats {
@@ -90,7 +100,7 @@ export function freshProgress(): SudokuProgress {
     streak: { current: 0, best: 0 },
     bestTime: {},
     current: null,
-    settings: { mistakeMode: 'show' },
+    settings: { mistakeMode: 'show', variant: 'classic', inputMode: 'cell' },
   };
 }
 
@@ -134,6 +144,10 @@ export function parseProgress(raw: string | null): SudokuProgress {
       progress.current = validSavedGame(data.current);
       const mode = data.settings?.mistakeMode;
       if (MISTAKE_MODES.includes(mode as MistakeMode)) progress.settings.mistakeMode = mode as MistakeMode;
+      const variant = data.settings?.variant;
+      if (VARIANTS.includes(variant as Variant)) progress.settings.variant = variant as Variant;
+      const input = data.settings?.inputMode;
+      if (INPUT_MODES.includes(input as InputMode)) progress.settings.inputMode = input as InputMode;
     }
   } catch {
     // повреждённое сохранение — начинаем с чистого листа
@@ -150,6 +164,7 @@ function validSavedGame(game: unknown): SavedGame | null {
   const g = game as Partial<SavedGame>;
   const ok =
     g.gen === GENERATOR_VERSION &&
+    (g.variant === undefined || VARIANTS.includes(g.variant)) &&
     DIFFICULTIES.includes(g.difficulty as Difficulty) &&
     isCount(g.number, 1) &&
     isCount(g.time, 0) &&

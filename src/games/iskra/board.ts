@@ -11,7 +11,11 @@ const COLORS = {
   lampGlow: 'rgba(255, 209, 102, 0.28)',
   sourceCore: '#fff3c4',
   wrapEdge: 'rgba(94, 234, 255, 0.45)',
+  lock: '#ffd166',
 };
+
+/** Сколько светится кольцо вокруг подсказанной плитки, мс. */
+const FLASH_MS = 1400;
 
 /** У каждого ядра своя сеть своего цвета (на обычных уровнях ядро одно — голубая сеть). */
 const NETWORKS = [
@@ -49,6 +53,10 @@ export class Board {
   private winDuration = 0;
   private rafId = 0;
   private readonly observer: ResizeObserver;
+  /** Плитки, закреплённые подсказкой. */
+  private locked: ReadonlySet<number> = new Set();
+  private flashIndex = -1;
+  private flashStart = 0;
 
   constructor(canvas: HTMLCanvasElement, container: HTMLElement) {
     const ctx = canvas.getContext('2d');
@@ -82,6 +90,18 @@ export class Board {
   /** Вызывать после каждого поворота: пересчитывает, куда дошла энергия. */
   refresh(): void {
     if (this.puzzle) this.owner = owners(this.puzzle);
+    this.dirty = true;
+  }
+
+  setLocked(locked: ReadonlySet<number>): void {
+    this.locked = locked;
+    this.dirty = true;
+  }
+
+  /** Золотое кольцо вокруг плитки на секунду — «вот эту подсказали». */
+  flash(index: number): void {
+    this.flashIndex = index;
+    this.flashStart = performance.now();
     this.dirty = true;
   }
 
@@ -155,7 +175,8 @@ export class Board {
       }
     }
 
-    if (animating || waving || this.dirty) {
+    const flashing = this.flashIndex >= 0 && now - this.flashStart < FLASH_MS + 50;
+    if (animating || waving || flashing || this.dirty) {
       this.draw(now);
       this.dirty = false;
     }
@@ -210,6 +231,17 @@ export class Board {
       const sourceIndex = puzzle.sources.indexOf(i);
       if (sourceIndex >= 0) drawSource(ctx, cx, cy, cell, NETWORKS[sourceIndex % NETWORKS.length]);
       else if (bitCount(mask) === 1) drawLamp(ctx, cx, cy, cell, net !== null, flash);
+
+      // Закреплённая подсказкой плитка — золотая точка в углу
+      if (this.locked.has(i)) circle(ctx, x0 + cell - gap - cell * 0.1, y0 + gap + cell * 0.1, cell * 0.055, COLORS.lock);
+      // Только что подсказанная — золотое кольцо, которое гаснет
+      const sinceFlash = now - this.flashStart;
+      if (i === this.flashIndex && sinceFlash < FLASH_MS) {
+        roundRect(ctx, x0 + gap / 2 + 1, y0 + gap / 2 + 1, cell - gap - 2, cell - gap - 2, cell * 0.16);
+        ctx.lineWidth = Math.max(2, cell * 0.05);
+        ctx.strokeStyle = `rgba(255, 209, 102, ${1 - sinceFlash / FLASH_MS})`;
+        ctx.stroke();
+      }
     }
 
     // Поле без краёв: пунктирная рамка — «края склеены»

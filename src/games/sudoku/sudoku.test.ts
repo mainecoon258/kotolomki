@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DIFFICULTIES, LEVEL_OF, countSolutions, generateSudoku } from './generator';
-import { BOX_OF, COL_OF, ROW_OF } from './grid';
+import { BOX_OF, COL_OF, DIAGONAL, DIAGONALS, ROW_OF } from './grid';
 import { findHint } from './hint';
 import { decodeNotes, decodeValues, encodeNotes, encodeValues, loadProgress, totalStats } from './progress';
 import { TECHNIQUE_LEVEL, grade, solveSteps, type Technique } from './solver';
@@ -31,6 +31,56 @@ describe('генератор', () => {
   it('одна и та же задача одинакова у всех, разные номера — разные задачи', () => {
     expect(generateSudoku('medium', 7)).toEqual(generateSudoku('medium', 7));
     expect(generateSudoku('medium', 7)).not.toEqual(generateSudoku('medium', 8));
+  });
+});
+
+describe('классические задачи не изменились', () => {
+  it('отпечаток задач совпадает с записанным до появления диагонального варианта', () => {
+    const parts: string[] = [];
+    for (const d of DIFFICULTIES) {
+      for (const n of [1, 2, 3, 7, 20]) {
+        const p = generateSudoku(d, n);
+        parts.push(`${d}${n}:${p.level}:${p.puzzle.join('')}`);
+      }
+    }
+    const text = parts.join('|');
+    let hash = 0x811c9dc5;
+    for (const ch of text) hash = Math.imul(hash ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+    expect(text.length).toBe(2294);
+    expect(hash.toString(16)).toBe('8788b7a3');
+  });
+});
+
+describe('диагональное судоку', () => {
+  const isValidDiagonal = (grid: number[]) =>
+    isValidSolution(grid) && DIAGONALS.every((diag) => diag.map((i) => grid[i]).sort().join('') === '123456789');
+  const cases = DIFFICULTIES.flatMap((d) => [1, 2].map((n) => [d, n] as const));
+
+  it.each(cases)('%s №%i: диагонали без повторов, решение одно, уровень верный', (difficulty, number) => {
+    const { puzzle, solution, level } = generateSudoku(difficulty, number, 'diagonal');
+    expect(isValidDiagonal(solution)).toBe(true);
+    expect(puzzle.every((v, i) => v === 0 || v === solution[i])).toBe(true);
+    expect(countSolutions(puzzle, 2, DIAGONAL)).toBe(1);
+    expect(level).toBe(LEVEL_OF[difficulty]);
+    // Решатель не ошибается ни в одном шаге и учитывает диагонали
+    const { steps, board } = solveSteps(puzzle, DIAGONAL);
+    for (const step of steps) {
+      if (step.place) expect(step.place.digit).toBe(solution[step.place.cell]);
+      for (const e of step.eliminate) expect(e.digit).not.toBe(solution[e.cell]);
+    }
+    expect(board.values).toEqual(solution);
+  });
+
+  it('отличается от классики с тем же номером', () => {
+    expect(generateSudoku('medium', 3, 'diagonal').puzzle).not.toEqual(generateSudoku('medium', 3).puzzle);
+  });
+
+  it('повтор на диагонали — это конфликт', () => {
+    const values = new Array<number>(81).fill(0);
+    values[0] = 5; // углы главной диагонали
+    values[80] = 5;
+    expect(conflicts(values, DIAGONAL)[0]).toBe(true);
+    expect(conflicts(values)[0]).toBe(false); // в классике эти клетки друг друга не «видят»
   });
 });
 

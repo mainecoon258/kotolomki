@@ -292,6 +292,20 @@ export function networkDistances(p: Puzzle): number[] {
   return dist;
 }
 
+/**
+ * Плитка для подсказки: повёрнутая неправильно и ближайшая к ядрам по трубам решения —
+ * так подсказки ведут энергию от ядра наружу, как думает и сам игрок. -1 — подсказывать нечего.
+ */
+export function hintTile(p: Puzzle, skip: ReadonlySet<number> = new Set()): number {
+  const dist = networkDistances(p);
+  let best = -1;
+  for (let i = 0; i < p.base.length; i++) {
+    if (p.blocked[i] || skip.has(i) || turnsToSolve(p.base[i], p.turns[i]) === 0) continue;
+    if (best < 0 || dist[i] < dist[best]) best = i;
+  }
+  return best;
+}
+
 function shuffle<T>(items: T[], rng: Rng): T[] {
   for (let i = items.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));

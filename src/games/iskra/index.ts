@@ -6,7 +6,18 @@ import type { GameContext, GameInfo, GameInstance } from '../types';
 import { Board } from './board';
 import { CHAPTERS, chapterOf, createLevel, type Chapter } from './levels';
 import { freshProgress, loadProgress, saveProgress, totalStars, type IskraProgress } from './progress';
-import { isSolved, neighbor, par, resetPuzzle, rotateTile, starsFor, turnsToSolve, type Puzzle } from './puzzle';
+import { showToast } from '../../shell/toast';
+import {
+  hintTile,
+  isSolved,
+  neighbor,
+  par,
+  resetPuzzle,
+  rotateTile,
+  starsFor,
+  turnsToSolve,
+  type Puzzle,
+} from './puzzle';
 
 /** Сколько уровней бесконечной главы показывать на карте сверх открытых. */
 const OPEN_CHAPTER_AHEAD = 4;
@@ -44,6 +55,7 @@ const TEMPLATE = `
   </p>
 
   <footer class="bottombar">
+    <button type="button" class="btn with-icon" data-ref="hintBtn">${ICONS.bulb}<span>Подсказка</span></button>
     <button type="button" class="btn" data-ref="reset">Заново</button>
   </footer>
 
@@ -97,6 +109,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     boardWrap: r('boardWrap'),
     hint: r('hint'),
     reset: r<HTMLButtonElement>('reset'),
+    hintBtn: r<HTMLButtonElement>('hintBtn'),
     win: r('win'),
     stars: r('stars'),
     winStats: r('winStats'),
@@ -131,6 +144,8 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   /** Обучение: остановить его и «крючок», через который шаг узнаёт о повороте плитки. */
   let stopCoach: (() => void) | null = null;
   let tapHook: ((index: number) => void) | null = null;
+  /** Плитки, поставленные подсказкой: они уже верные, и повернуть их нельзя. */
+  const locked = new Set<number>();
 
   const updateHud = () => {
     ui.level.textContent = String(level);
@@ -149,6 +164,8 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     target = par(puzzle);
     moves = 0;
     solved = false;
+    locked.clear();
+    board.setLocked(locked);
     window.clearTimeout(winTimer);
     board.setPuzzle(puzzle, true);
     ui.win.hidden = true;
@@ -203,7 +220,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
           },
         },
         {
-          text: 'Поворачивай плитки, пока энергия не дойдёт до всех ламп, а трубы не перестанут торчать в пустоту.',
+          text: 'Поворачивай плитки, пока энергия не дойдёт до всех ламп, а трубы не перестанут торчать в пустоту. Застрял — «Подсказка» внизу поставит одну плитку на место.',
           target: () => ui.board,
         },
         {
@@ -286,8 +303,31 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
 
   // ---------- События ----------
 
+  /** Подсказка: ставит на место плитку, ближайшую к ядру, и закрепляет её. Повороты идут в ходы. */
+  function useHint(): void {
+    if (!puzzle || solved) return;
+    const i = hintTile(puzzle, locked);
+    if (i < 0) return;
+    const turns = turnsToSolve(puzzle.base[i], puzzle.turns[i]);
+    puzzle.turns[i] += turns;
+    moves += turns;
+    locked.add(i);
+    board.setLocked(locked);
+    board.refresh();
+    board.flash(i);
+    updateHud();
+    platform.haptic('tap');
+    showToast('Эта плитка встала на место и закреплена — её больше не повернуть.');
+    if (isSolved(puzzle)) finishLevel(puzzle);
+  }
+
   board.onTap = (index) => {
     if (!puzzle || solved) return;
+    // Закреплённую подсказкой плитку не крутим — она и так верная
+    if (locked.has(index)) {
+      platform.haptic('error');
+      return;
+    }
     rotateTile(puzzle, index);
     moves++;
     platform.haptic('tap');
@@ -297,10 +337,13 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     if (isSolved(puzzle)) finishLevel(puzzle);
   };
 
+  ui.hintBtn.addEventListener('click', useHint);
   ui.reset.addEventListener('click', () => {
     if (!puzzle || solved) return;
     resetPuzzle(puzzle);
     moves = 0;
+    locked.clear();
+    board.setLocked(locked);
     board.setPuzzle(puzzle, false);
     updateHud();
   });

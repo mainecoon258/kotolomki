@@ -1,5 +1,5 @@
 import { mulberry32, type Rng } from '../../lib/rng';
-import { ALL_DIGITS, BOX_OF, CELLS, COL_OF, ROW_OF, bitCount } from './grid';
+import { ALL_DIGITS, CELLS, CLASSIC, bitCount, geometryFor, type Geometry, type Variant } from './grid';
 import { grade } from './solver';
 
 /**
@@ -28,9 +28,12 @@ const DIFFICULTY_SALT: Record<Difficulty, number> = {
   expert: 0x16f0a9cb,
 };
 
+/** У диагонального судоку свои задачи — зерно сдвинуто (у классики — как было). */
+const VARIANT_SALT: Record<Variant, number> = { classic: 0, diagonal: 0x5bd1e995 };
+
 /** Зерно задачи: задача «Средний №7» одинакова у всех игроков. */
-export function seedFor(difficulty: Difficulty, number: number): number {
-  return Math.imul(number, 0x9e3779b1) ^ DIFFICULTY_SALT[difficulty];
+export function seedFor(difficulty: Difficulty, number: number, variant: Variant = 'classic'): number {
+  return (Math.imul(number, 0x9e3779b1) ^ DIFFICULTY_SALT[difficulty] ^ VARIANT_SALT[variant]) | 0;
 }
 
 export interface SudokuPuzzle {
@@ -46,20 +49,21 @@ export interface SudokuPuzzle {
  * Берём случайную решённую сетку и убираем цифры, пока задача остаётся решаемой приёмами
  * не сложнее нужного уровня. Если в итоге она вышла проще — пробуем снова с новой сеткой.
  */
-export function generateSudoku(difficulty: Difficulty, number: number): SudokuPuzzle {
-  const rng = mulberry32(seedFor(difficulty, number));
+export function generateSudoku(difficulty: Difficulty, number: number, variant: Variant = 'classic'): SudokuPuzzle {
+  const geo = geometryFor(variant);
+  const rng = mulberry32(seedFor(difficulty, number, variant));
   const target = LEVEL_OF[difficulty];
   let best: SudokuPuzzle | null = null;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const candidate = carve(rng, target, CLUE_FLOOR[difficulty]);
+    const candidate = carve(rng, target, CLUE_FLOOR[difficulty], geo);
     if (candidate.level === target) return candidate;
     if (!best || candidate.level > best.level) best = candidate;
   }
   return best!;
 }
 
-function carve(rng: Rng, maxLevel: number, minClues: number): SudokuPuzzle {
-  const solution = randomSolvedGrid(rng);
+function carve(rng: Rng, maxLevel: number, minClues: number, geo: Geometry): SudokuPuzzle {
+  const solution = randomSolvedGrid(rng, geo);
   const puzzle = solution.slice();
   let clues = CELLS;
   for (const i of shuffle(Array.from({ length: CELLS }, (_, k) => k), rng)) {
@@ -67,30 +71,41 @@ function carve(rng: Rng, maxLevel: number, minClues: number): SudokuPuzzle {
     const value = puzzle[i];
     puzzle[i] = 0;
     // grade решает задачу без угадывания — если решил, решение единственное
-    if (grade(puzzle, maxLevel) <= maxLevel) clues--;
+    if (grade(puzzle, maxLevel, geo) <= maxLevel) clues--;
     else puzzle[i] = value;
   }
-  return { puzzle, solution, level: grade(puzzle) };
+  return { puzzle, solution, level: grade(puzzle, undefined, geo) };
 }
+
+/** Маски цифр, уже стоящих в каждой группе, — для быстрого перебора. */
+function unitMasks(grid: readonly number[], geo: Geometry): number[] | null {
+  const masks = new Array<number>(geo.units.length).fill(0);
+  for (let i = 0; i < CELLS; i++) {
+    const v = grid[i];
+    if (!v) continue;
+    const bit = 1 << v;
+    for (const u of geo.unitsOf[i]) {
+      if (masks[u] & bit) return null;
+      masks[u] |= bit;
+    }
+  }
+  return masks;
+}
+
+const usedAt = (masks: number[], geo: Geometry, i: number) => {
+  let used = 0;
+  for (const u of geo.unitsOf[i]) used |= masks[u];
+  return used;
+};
 
 /**
  * Считает решения (но не больше limit — нам важно лишь «одно» или «больше одного»).
  * Перебор с возвратом; каждый раз берём клетку с наименьшим числом вариантов.
  */
-export function countSolutions(grid: readonly number[], limit = 2): number {
+export function countSolutions(grid: readonly number[], limit = 2, geo: Geometry = CLASSIC): number {
   const g = grid.slice();
-  const rows = new Array<number>(9).fill(0);
-  const cols = new Array<number>(9).fill(0);
-  const boxes = new Array<number>(9).fill(0);
-  for (let i = 0; i < CELLS; i++) {
-    const v = g[i];
-    if (!v) continue;
-    const bit = 1 << v;
-    if (rows[ROW_OF[i]] & bit || cols[COL_OF[i]] & bit || boxes[BOX_OF[i]] & bit) return 0;
-    rows[ROW_OF[i]] |= bit;
-    cols[COL_OF[i]] |= bit;
-    boxes[BOX_OF[i]] |= bit;
-  }
+  const masks = unitMasks(g, geo);
+  if (!masks) return 0;
 
   let found = 0;
   const search = (): boolean => {
@@ -99,7 +114,7 @@ export function countSolutions(grid: readonly number[], limit = 2): number {
     let bestCount = 10;
     for (let i = 0; i < CELLS; i++) {
       if (g[i]) continue;
-      const mask = ALL_DIGITS & ~(rows[ROW_OF[i]] | cols[COL_OF[i]] | boxes[BOX_OF[i]]);
+      const mask = ALL_DIGITS & ~usedAt(masks, geo, i);
       const count = bitCount(mask);
       if (count === 0) return false;
       if (count < bestCount) {
@@ -113,21 +128,14 @@ export function countSolutions(grid: readonly number[], limit = 2): number {
       found++;
       return found >= limit;
     }
-    const r = ROW_OF[best];
-    const c = COL_OF[best];
-    const b = BOX_OF[best];
     for (let d = 1; d <= 9; d++) {
       const bit = 1 << d;
       if (!(bestMask & bit)) continue;
       g[best] = d;
-      rows[r] |= bit;
-      cols[c] |= bit;
-      boxes[b] |= bit;
+      for (const u of geo.unitsOf[best]) masks[u] |= bit;
       if (search()) return true;
       g[best] = 0;
-      rows[r] &= ~bit;
-      cols[c] &= ~bit;
-      boxes[b] &= ~bit;
+      for (const u of geo.unitsOf[best]) masks[u] &= ~bit;
     }
     return false;
   };
@@ -136,30 +144,21 @@ export function countSolutions(grid: readonly number[], limit = 2): number {
 }
 
 /** Случайная полностью заполненная правильная сетка. */
-function randomSolvedGrid(rng: Rng): number[] {
+function randomSolvedGrid(rng: Rng, geo: Geometry): number[] {
   const g = new Array<number>(CELLS).fill(0);
-  const rows = new Array<number>(9).fill(0);
-  const cols = new Array<number>(9).fill(0);
-  const boxes = new Array<number>(9).fill(0);
+  const masks = new Array<number>(geo.units.length).fill(0);
 
   const fill = (i: number): boolean => {
     if (i === CELLS) return true;
-    const r = ROW_OF[i];
-    const c = COL_OF[i];
-    const b = BOX_OF[i];
-    const free = ALL_DIGITS & ~(rows[r] | cols[c] | boxes[b]);
+    const free = ALL_DIGITS & ~usedAt(masks, geo, i);
     const digits = shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9].filter((d) => free & (1 << d)), rng);
     for (const d of digits) {
       const bit = 1 << d;
       g[i] = d;
-      rows[r] |= bit;
-      cols[c] |= bit;
-      boxes[b] |= bit;
+      for (const u of geo.unitsOf[i]) masks[u] |= bit;
       if (fill(i + 1)) return true;
       g[i] = 0;
-      rows[r] &= ~bit;
-      cols[c] &= ~bit;
-      boxes[b] &= ~bit;
+      for (const u of geo.unitsOf[i]) masks[u] &= ~bit;
     }
     return false;
   };
