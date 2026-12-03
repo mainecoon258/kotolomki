@@ -111,7 +111,7 @@ export function renderMenu(root: HTMLElement, opts: MenuOptions): void {
   setupAchievements(root, opts);
 }
 
-const GROUP_ORDER: AchievementGroup[] = ['iskra', 'sudoku', 'nonogram', 'sweeper', 'all'];
+const GROUP_ORDER: AchievementGroup[] = ['iskra', 'sudoku', 'nonogram', 'sweeper', 'tictactoe', 'all'];
 
 function achievementHtml({ def, current, unlocked }: AchievementView): string {
   const counter =

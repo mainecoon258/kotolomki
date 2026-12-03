@@ -9,6 +9,13 @@ import {
   totalStats as sweeperTotals,
   type SweeperProgress,
 } from './games/sweeper/progress';
+import {
+  friendGames,
+  parseProgress as parseTicTacToe,
+  totalStats as tttTotals,
+  wonOn,
+  type TicTacToeProgress,
+} from './games/tictactoe/progress';
 
 /**
  * Достижения сборника. Каждое вычисляется из сохранений игр — во время игры ничего
@@ -23,9 +30,10 @@ export interface GameData {
   sudoku: SudokuProgress;
   nonogram: NonogramProgress;
   sweeper: SweeperProgress;
+  tictactoe: TicTacToeProgress;
 }
 
-export type AchievementGroup = 'iskra' | 'sudoku' | 'nonogram' | 'sweeper' | 'all';
+export type AchievementGroup = 'iskra' | 'sudoku' | 'nonogram' | 'sweeper' | 'tictactoe' | 'all';
 
 export interface Achievement {
   id: string;
@@ -44,6 +52,7 @@ export const GROUP_TITLES: Record<AchievementGroup, string> = {
   sudoku: 'Судоку',
   nonogram: 'Котограммы',
   sweeper: 'Котосапёр',
+  tictactoe: 'Крестики-нолики',
   all: 'Сборник',
 };
 
@@ -54,6 +63,7 @@ export function readGameData(raws: Record<string, string | null | undefined>): G
     sudoku: parseSudoku(raws.sudoku ?? null),
     nonogram: parseNonogram(raws.nonogram ?? null),
     sweeper: parseSweeper(raws.sweeper ?? null),
+    tictactoe: parseTicTacToe(raws.tictactoe ?? null),
   };
 }
 
@@ -330,6 +340,62 @@ export const ACHIEVEMENTS: Achievement[] = [
     current: (d) => sweeperTotals(d.sweeper).solved,
   },
 
+  // ---------- Крестики-нолики ----------
+  {
+    id: 'ttt.first',
+    group: 'tictactoe',
+    icon: '❌',
+    title: 'Первая победа',
+    description: 'Обыграй кота в крестики-нолики',
+    target: 1,
+    current: (d) => tttTotals(d.tictactoe).won,
+  },
+  {
+    id: 'ttt.wise-draw',
+    group: 'tictactoe',
+    icon: '🤝',
+    title: 'Ничья с мудрецом',
+    description: 'Сыграй вничью с Мудрым котом на поле 3×3 — обыграть его там нельзя',
+    target: 1,
+    current: (d) => d.tictactoe.stats.small.wise.drawn,
+  },
+  {
+    id: 'ttt.big',
+    group: 'tictactoe',
+    icon: '🖐️',
+    title: 'Пять в ряд',
+    description: 'Обыграй кота на большом поле 10×10',
+    target: 1,
+    current: (d) => wonOn(d.tictactoe, 'big'),
+  },
+  {
+    id: 'ttt.wise-big',
+    group: 'tictactoe',
+    icon: '🦉',
+    title: 'Мудрее мудрого',
+    description: 'Обыграй Мудрого кота на поле 10×10',
+    target: 1,
+    current: (d) => d.tictactoe.stats.big.wise.won,
+  },
+  {
+    id: 'ttt.friend',
+    group: 'tictactoe',
+    icon: '👫',
+    title: 'Вдвоём веселее',
+    description: 'Сыграй партию с другом на одном телефоне',
+    target: 1,
+    current: (d) => friendGames(d.tictactoe),
+  },
+  {
+    id: 'ttt.wins',
+    group: 'tictactoe',
+    icon: '🏅',
+    title: 'Гроза котов',
+    description: 'Обыграй котов 25 раз',
+    target: 25,
+    current: (d) => tttTotals(d.tictactoe).won,
+  },
+
   // ---------- Сборник ----------
   {
     // id прежний: кто уже получил награду за три игры, сохраняет её
@@ -338,11 +404,12 @@ export const ACHIEVEMENTS: Achievement[] = [
     icon: '🏆',
     title: 'Знаток Котоломок',
     description: 'Победи хотя бы раз в каждой игре сборника',
-    target: 4,
+    target: 5,
     current: (d) =>
       Number(passedLevels(d).length > 0) +
       Number(totalStats(d.sudoku).solved > 0) +
       Number(solvedPictures(d).length > 0) +
-      Number(sweeperTotals(d.sweeper).solved > 0),
+      Number(sweeperTotals(d.sweeper).solved > 0) +
+      Number(tttTotals(d.tictactoe).won > 0),
   },
 ];

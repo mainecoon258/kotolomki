@@ -2238,3 +2238,253 @@ button.game-card:active {
     display: none;
   }
 }
+
+/* ---------- Крестики-нолики ---------- */
+
+.ttt-screen {
+  position: relative;
+}
+
+/* Длинное название на телефоне переносится по дефису в две строки */
+.ttt-screen .game-title {
+  font-size: 19px;
+  line-height: 1.05;
+}
+
+/* Чей ход — подсвеченная сторона счёта */
+.ttt-side {
+  position: relative;
+  padding-bottom: 6px;
+}
+
+.ttt-side::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: 28px;
+  height: 3px;
+  border-radius: 2px;
+  background: transparent;
+  transition: background-color 0.2s;
+}
+
+.ttt-side.stat-right::after {
+  right: 0;
+}
+
+.ttt-side.turn::after {
+  background: var(--accent);
+}
+
+.ttt-side.turn .stat-label {
+  color: var(--text);
+}
+
+.ttt-side .stat-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ttt-mini {
+  display: grid;
+  width: 22px;
+  height: 22px;
+}
+
+.ttt-mini .mark {
+  width: 100%;
+  height: 100%;
+  stroke-width: 14;
+}
+
+.ttt-board {
+  --n: 3;
+  --cell: 90px;
+  --gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(var(--n), var(--cell));
+  grid-template-rows: repeat(var(--n), var(--cell));
+  gap: var(--gap);
+  touch-action: manipulation;
+}
+
+.tcell {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  border-radius: calc(var(--cell) * 0.16);
+  background: linear-gradient(180deg, #1f2a4a, #19223d);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 1px 0 rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    opacity 0.3s,
+    transform 0.08s;
+}
+
+.ttt-board.big .tcell {
+  border-radius: calc(var(--cell) * 0.2);
+}
+
+.tcell:not(.taken):active {
+  transform: scale(0.92);
+}
+
+@media (hover: hover) {
+  .ttt-board:not(.over):not(.waiting) .tcell:not(.taken):hover {
+    background: #26345a;
+  }
+}
+
+.tcell.taken,
+.ttt-board.over .tcell,
+.ttt-board.waiting .tcell {
+  cursor: default;
+}
+
+.mark {
+  width: 78%;
+  height: 78%;
+  fill: none;
+  stroke-width: 11;
+  stroke-linecap: round;
+}
+
+.ttt-board.big .mark {
+  width: 86%;
+  height: 86%;
+  stroke-width: 13;
+}
+
+.mark-x {
+  stroke: var(--accent);
+}
+
+.mark-o {
+  stroke: var(--gold);
+}
+
+/* Новый знак «пишется» как ручкой */
+.tcell.fresh .mark path,
+.tcell.fresh .mark circle {
+  stroke-dasharray: 1;
+  animation: draw-mark 0.28s ease-out both;
+}
+
+.tcell.fresh .mark path + path {
+  animation-delay: 0.14s;
+}
+
+.tcell.fresh .mark-o circle {
+  animation-duration: 0.38s;
+}
+
+@keyframes draw-mark {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Последний ход на большом поле — чтобы сразу найти, куда походил кот */
+.tcell.last {
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.28);
+}
+
+/* Конец партии: выигрышная линия светится, остальное притухает */
+.ttt-board.over .tcell:not(.win) {
+  opacity: 0.4;
+}
+
+.tcell.win.x {
+  background: rgba(94, 234, 255, 0.18);
+  box-shadow: inset 0 0 0 2px rgba(94, 234, 255, 0.55);
+  animation: win-pulse 1.2s ease-in-out 2;
+}
+
+.tcell.win.o {
+  background: rgba(255, 209, 102, 0.16);
+  box-shadow: inset 0 0 0 2px rgba(255, 209, 102, 0.55);
+  animation: win-pulse 1.2s ease-in-out 2;
+}
+
+@keyframes win-pulse {
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+.ttt-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+}
+
+.ttt-status {
+  min-height: 2.6em;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.ttt-actions {
+  width: min(100%, 340px);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+}
+
+/* Пока партия идёт, кнопки не видны, но место за ними остаётся — поле не прыгает */
+.ttt-actions.idle {
+  visibility: hidden;
+}
+
+.ttt-sizes button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 7px 2px;
+}
+
+.ttt-sizes b {
+  font-size: 15px;
+}
+
+.ttt-sizes small {
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.card .ttt-opp-label {
+  margin: 6px 0 8px;
+  text-align: left;
+}
+
+@media (max-width: 359px) {
+  .ttt-screen .game-title {
+    font-size: 16px;
+  }
+
+  .ttt-screen .pill-btn {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .ttt-screen .pill-btn span {
+    display: none;
+  }
+}

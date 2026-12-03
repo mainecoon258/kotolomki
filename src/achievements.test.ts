@@ -31,17 +31,28 @@ describe('список достижений', () => {
       iskra: JSON.stringify({ level: 21, best, stars, seen: [] }),
       sudoku: JSON.stringify({ version: 2, stats: { expert: stats }, streak: { current: 6, best: 6 }, bestTime: { expert: 540 } }),
       nonogram: JSON.stringify({ solved: cats, boards: {}, hints: { kitten: 2 } }),
-    };
-    // Три игры из четырёх — награды за весь сборник ещё нет
-    expect(status(raws)['all.trio']).toBe(false);
-    const s = status({
-      ...raws,
       sweeper: JSON.stringify({
         version: 1,
         stats: { expert: { started: 2, solved: 1, abandoned: 1, clean: 1, cleanTime: 170 } },
         bestTime: { expert: 170 },
       }),
+    };
+    // Четыре игры из пяти — награды за весь сборник ещё нет
+    expect(status(raws)['all.trio']).toBe(false);
+    const s = status({
+      ...raws,
+      tictactoe: JSON.stringify({
+        version: 1,
+        stats: { small: { wise: { drawn: 3, lost: 1 }, kitten: { won: 2 } } },
+        friend: { big: { x: 1, o: 0, drawn: 0 } },
+      }),
     });
+    expect(s['ttt.first']).toBe(true);
+    expect(s['ttt.wise-draw']).toBe(true);
+    expect(s['ttt.friend']).toBe(true);
+    expect(s['ttt.big']).toBe(false);
+    expect(s['ttt.wise-big']).toBe(false);
+    expect(s['ttt.wins']).toBe(false);
     expect(s['sweeper.first']).toBe(true);
     expect(s['sweeper.clean']).toBe(true);
     expect(s['sweeper.expert']).toBe(true);
