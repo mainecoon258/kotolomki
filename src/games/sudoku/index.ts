@@ -1,6 +1,7 @@
 import { startCoach, unionRect, type CoachStep } from '../../shell/coach';
 import { fitSquare, ref } from '../../shell/dom';
 import { ICONS } from '../../shell/icons';
+import { formatDuration, formatTime } from '../../shell/time';
 import type { GameContext, GameInfo, GameInstance } from '../types';
 import { explainStep, techniqueName, whereText } from './explain';
 import { DIFFICULTIES, GENERATOR_VERSION, generateSudoku, type Difficulty } from './generator';
@@ -209,19 +210,6 @@ const TEMPLATE = `
   </div>
 </div>`;
 
-function formatTime(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
-/** Длинные промежутки: «45 с», «12 мин», «3 ч 05 мин». */
-function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds} с`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} мин`;
-  return `${Math.floor(minutes / 60)} ч ${String(minutes % 60).padStart(2, '0')} мин`;
-}
 
 type StatsFilter = Difficulty | 'all';
 

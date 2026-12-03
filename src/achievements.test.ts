@@ -27,11 +27,27 @@ describe('список достижений', () => {
     const best = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [String(i + 1), 5]));
     const stats = { started: 6, solved: 6, lost: 0, abandoned: 0, solveTime: 1800, playTime: 2000, mistakes: 0, hints: 0, clean: 6 };
     const cats = PICTURES.filter((p) => p.chapter === 'cats').map((p) => p.id);
-    const s = status({
+    const raws = {
       iskra: JSON.stringify({ level: 21, best, stars, seen: [] }),
       sudoku: JSON.stringify({ version: 2, stats: { expert: stats }, streak: { current: 6, best: 6 }, bestTime: { expert: 540 } }),
       nonogram: JSON.stringify({ solved: cats, boards: {}, hints: { kitten: 2 } }),
+    };
+    // Три игры из четырёх — награды за весь сборник ещё нет
+    expect(status(raws)['all.trio']).toBe(false);
+    const s = status({
+      ...raws,
+      sweeper: JSON.stringify({
+        version: 1,
+        stats: { expert: { started: 2, solved: 1, abandoned: 1, clean: 1, cleanTime: 170 } },
+        bestTime: { expert: 170 },
+      }),
     });
+    expect(s['sweeper.first']).toBe(true);
+    expect(s['sweeper.clean']).toBe(true);
+    expect(s['sweeper.expert']).toBe(true);
+    expect(s['sweeper.fast']).toBe(true); // эксперт меньше чем за 3 минуты
+    expect(s['sweeper.all-levels']).toBe(false);
+    expect(s['sweeper.harvest']).toBe(false);
     expect(s['iskra.first']).toBe(true);
     expect(s['iskra.chapter-start']).toBe(true);
     expect(s['iskra.perfect']).toBe(true);

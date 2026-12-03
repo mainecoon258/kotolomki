@@ -1992,3 +1992,249 @@ button.game-card:active {
     transform: scale(0.85);
   }
 }
+
+/* ---------- Котосапёр ---------- */
+
+.sweep-screen {
+  position: relative;
+}
+
+.stat-emoji {
+  margin-right: 4px;
+  font-size: 0.8em;
+}
+
+.sweep-board {
+  --cell: 32px;
+  --gap: 3px;
+  display: grid;
+  grid-template-columns: repeat(var(--w), var(--cell));
+  grid-template-rows: repeat(var(--h), var(--cell));
+  gap: var(--gap);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Закрытая клетка — выпуклая плитка, открытая — тёмная «ямка» с цифрой */
+.mcell {
+  display: grid;
+  place-items: center;
+  border-radius: calc(var(--cell) * 0.2);
+  background: linear-gradient(180deg, #26345a, #1c2644);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 1px 0 rgba(0, 0, 0, 0.35);
+  font-size: calc(var(--cell) * 0.56);
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    transform 0.08s;
+}
+
+.mcell.pressed {
+  transform: scale(0.88);
+}
+
+.mcell.open {
+  background: #0e1528;
+  box-shadow: none;
+  cursor: default;
+}
+
+.mcell.flag {
+  background: linear-gradient(180deg, #3a3466, #2b2750);
+}
+
+/* Розовая кошачья лапка — отметка «здесь огурец» */
+.paw {
+  width: 62%;
+  height: 62%;
+  fill: #ff9ad0;
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.35));
+}
+
+/* В режиме «Лапка» закрытые клетки чуть фиолетовые — видно, что касание поставит лапку */
+.sweep-board.flag-mode .mcell:not(.open):not(.flag) {
+  background: linear-gradient(180deg, #2d2f5c, #222449);
+}
+
+.mcell.n1 {
+  color: #5eeaff;
+}
+
+.mcell.n2 {
+  color: #7be08a;
+}
+
+.mcell.n3 {
+  color: #ffd166;
+}
+
+.mcell.n4 {
+  color: #ff9f5a;
+}
+
+.mcell.n5 {
+  color: #ff6b9a;
+}
+
+.mcell.n6 {
+  color: #c08bff;
+}
+
+.mcell.n7 {
+  color: #e8eeff;
+}
+
+.mcell.n8 {
+  color: #8592b5;
+}
+
+.mcell.mine {
+  font-size: calc(var(--cell) * 0.62);
+}
+
+.mcell.mine.calm {
+  background: rgba(123, 224, 138, 0.16);
+  animation: pop-in 0.4s ease-out both;
+}
+
+.mcell.mine.boom {
+  background: #ff6b7a;
+  animation: pop-in 0.25s ease-out both;
+}
+
+/* Цифры, на которых держится подсказка */
+.mcell.clue {
+  box-shadow: inset 0 0 0 2px var(--gold);
+}
+
+.mcell.flash-good {
+  animation: flash-good 1.4s ease-out;
+}
+
+.mcell.flash-bad {
+  animation: flash-bad 1.4s ease-out;
+}
+
+.sweep-board.shake {
+  animation: shake 0.45s ease-out;
+}
+
+@keyframes shake {
+  20% {
+    transform: translateX(-7px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+}
+
+.sweep-controls {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.segmented.sweep-mode {
+  grid-template-columns: 1fr 1fr;
+}
+
+.sweep-mode button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 4px;
+  font-size: 15px;
+}
+
+.mode-open {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 3px;
+  background: #0e1528;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.mode-paw {
+  display: grid;
+  width: 18px;
+  height: 18px;
+}
+
+.mode-paw .paw {
+  width: 100%;
+  height: 100%;
+}
+
+.sweep-hint {
+  padding: 6px 12px;
+}
+
+/* Подсказка — сверху, поверх счётчиков: так она не закрывает клетки внизу поля */
+.sweep-toast {
+  top: 58px;
+  bottom: auto;
+}
+
+.sweep-win-icon,
+.sweep-boom-icon {
+  margin-bottom: 4px;
+  font-size: 52px;
+  line-height: 1;
+  animation: pop-in 0.4s ease-out both;
+}
+
+/* Кот подпрыгивает от испуга */
+.sweep-boom-icon {
+  animation: cat-jump 0.7s ease-out both;
+}
+
+@keyframes cat-jump {
+  0% {
+    transform: translateY(0) scale(0.7);
+  }
+  35% {
+    transform: translateY(-22px) scale(1.12) rotate(-6deg);
+  }
+  65% {
+    transform: translateY(0) scale(0.96) rotate(3deg);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+.choice.current {
+  border-color: var(--accent);
+}
+
+/* Совсем узкие телефоны: длинное название не выталкивает кнопку «Новое» за край */
+@media (max-width: 359px) {
+  .sweep-screen .game-title {
+    font-size: 18px;
+  }
+
+  .sweep-screen .pill-btn {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .sweep-screen .pill-btn span {
+    display: none;
+  }
+}

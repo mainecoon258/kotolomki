@@ -3,6 +3,12 @@ import { PICTURES, pictureSize } from './games/nonogram/pictures';
 import { parseProgress as parseNonogram, type NonogramProgress } from './games/nonogram/progress';
 import { DIFFICULTIES } from './games/sudoku/generator';
 import { parseProgress as parseSudoku, totalStats, type SudokuProgress } from './games/sudoku/progress';
+import { DIFFICULTIES as SWEEPER_LEVELS } from './games/sweeper/logic';
+import {
+  parseProgress as parseSweeper,
+  totalStats as sweeperTotals,
+  type SweeperProgress,
+} from './games/sweeper/progress';
 
 /**
  * Достижения сборника. Каждое вычисляется из сохранений игр — во время игры ничего
@@ -16,9 +22,10 @@ export interface GameData {
   iskra: IskraProgress;
   sudoku: SudokuProgress;
   nonogram: NonogramProgress;
+  sweeper: SweeperProgress;
 }
 
-export type AchievementGroup = 'iskra' | 'sudoku' | 'nonogram' | 'all';
+export type AchievementGroup = 'iskra' | 'sudoku' | 'nonogram' | 'sweeper' | 'all';
 
 export interface Achievement {
   id: string;
@@ -36,6 +43,7 @@ export const GROUP_TITLES: Record<AchievementGroup, string> = {
   iskra: 'Искра',
   sudoku: 'Судоку',
   nonogram: 'Котограммы',
+  sweeper: 'Котосапёр',
   all: 'Сборник',
 };
 
@@ -45,6 +53,7 @@ export function readGameData(raws: Record<string, string | null | undefined>): G
     iskra: parseIskra(raws.iskra ?? null),
     sudoku: parseSudoku(raws.sudoku ?? null),
     nonogram: parseNonogram(raws.nonogram ?? null),
+    sweeper: parseSweeper(raws.sweeper ?? null),
   };
 }
 
@@ -264,17 +273,76 @@ export const ACHIEVEMENTS: Achievement[] = [
     current: (d) => solvedPictures(d).length,
   },
 
+  // ---------- Котосапёр ----------
+  {
+    id: 'sweeper.first',
+    group: 'sweeper',
+    icon: '🥒',
+    title: 'Первая грядка',
+    description: 'Расчисти любое поле в «Котосапёре»',
+    target: 1,
+    current: (d) => sweeperTotals(d.sweeper).solved,
+  },
+  {
+    id: 'sweeper.clean',
+    group: 'sweeper',
+    icon: '🐾',
+    title: 'Чистые лапки',
+    description: 'Расчисти поле без подсказок и ни разу не наступив на огурец',
+    target: 1,
+    current: (d) => sweeperTotals(d.sweeper).clean,
+  },
+  {
+    id: 'sweeper.all-levels',
+    group: 'sweeper',
+    icon: '🪴',
+    title: 'Все грядки',
+    description: 'Расчисти поле на каждом из пяти уровней',
+    target: SWEEPER_LEVELS.length,
+    current: (d) => SWEEPER_LEVELS.filter((level) => d.sweeper.stats[level].solved > 0).length,
+  },
+  {
+    id: 'sweeper.expert',
+    group: 'sweeper',
+    icon: '🦁',
+    title: 'Огуречный эксперт',
+    description: 'Расчисти поле уровня «Эксперт»',
+    target: 1,
+    current: (d) => d.sweeper.stats.expert.solved,
+  },
+  {
+    id: 'sweeper.fast',
+    group: 'sweeper',
+    icon: '⚡',
+    title: 'Молния',
+    description: 'Расчисти «Средний» или сложнее быстрее 3 минут без подсказок и ошибок',
+    target: 1,
+    current: (d) =>
+      (['medium', 'hard', 'expert'] as const).some((level) => (d.sweeper.bestTime[level] ?? Infinity) <= 180) ? 1 : 0,
+  },
+  {
+    id: 'sweeper.harvest',
+    group: 'sweeper',
+    icon: '🧺',
+    title: 'Урожай',
+    description: 'Расчисти 25 полей',
+    target: 25,
+    current: (d) => sweeperTotals(d.sweeper).solved,
+  },
+
   // ---------- Сборник ----------
   {
+    // id прежний: кто уже получил награду за три игры, сохраняет её
     id: 'all.trio',
     group: 'all',
     icon: '🏆',
     title: 'Знаток Котоломок',
-    description: 'Победи хотя бы раз в каждой из трёх игр',
-    target: 3,
+    description: 'Победи хотя бы раз в каждой игре сборника',
+    target: 4,
     current: (d) =>
       Number(passedLevels(d).length > 0) +
       Number(totalStats(d.sudoku).solved > 0) +
-      Number(solvedPictures(d).length > 0),
+      Number(solvedPictures(d).length > 0) +
+      Number(sweeperTotals(d.sweeper).solved > 0),
   },
 ];
