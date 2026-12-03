@@ -1,3 +1,9 @@
+import {
+  friendGames as runFriendGames,
+  parseProgress as parseCatRun,
+  totalStats as runTotals,
+  type CatRunProgress,
+} from './games/catrun/progress';
 import { parseProgress as parseIskra, totalStars, type IskraProgress } from './games/iskra/progress';
 import { PICTURES, pictureSize } from './games/nonogram/pictures';
 import { parseProgress as parseNonogram, type NonogramProgress } from './games/nonogram/progress';
@@ -31,9 +37,10 @@ export interface GameData {
   nonogram: NonogramProgress;
   sweeper: SweeperProgress;
   tictactoe: TicTacToeProgress;
+  catrun: CatRunProgress;
 }
 
-export type AchievementGroup = 'iskra' | 'sudoku' | 'nonogram' | 'sweeper' | 'tictactoe' | 'all';
+export type AchievementGroup = 'iskra' | 'sudoku' | 'nonogram' | 'sweeper' | 'tictactoe' | 'catrun' | 'all';
 
 export interface Achievement {
   id: string;
@@ -53,6 +60,7 @@ export const GROUP_TITLES: Record<AchievementGroup, string> = {
   nonogram: 'Котограммы',
   sweeper: 'Котосапёр',
   tictactoe: 'Крестики-нолики',
+  catrun: 'Котобег',
   all: 'Сборник',
 };
 
@@ -64,6 +72,7 @@ export function readGameData(raws: Record<string, string | null | undefined>): G
     nonogram: parseNonogram(raws.nonogram ?? null),
     sweeper: parseSweeper(raws.sweeper ?? null),
     tictactoe: parseTicTacToe(raws.tictactoe ?? null),
+    catrun: parseCatRun(raws.catrun ?? null),
   };
 }
 
@@ -213,7 +222,7 @@ export const ACHIEVEMENTS: Achievement[] = [
     icon: '🔥',
     title: 'В ударе',
     description: 'Выиграй 5 судоку подряд',
-    target: 5,
+    target: 6,
     current: (d) => d.sudoku.streak.best,
   },
   {
@@ -396,6 +405,62 @@ export const ACHIEVEMENTS: Achievement[] = [
     current: (d) => tttTotals(d.tictactoe).won,
   },
 
+  // ---------- Котобег ----------
+  {
+    id: 'run.first',
+    group: 'catrun',
+    icon: '🏁',
+    title: 'Первый забег',
+    description: 'Обгони любого кота в «Котобеге»',
+    target: 1,
+    current: (d) => runTotals(d.catrun).won,
+  },
+  {
+    id: 'run.cat',
+    group: 'catrun',
+    icon: '🐈',
+    title: 'Резвые лапки',
+    description: 'Обгони Кота',
+    target: 1,
+    current: (d) => d.catrun.stats.cat.won,
+  },
+  {
+    id: 'run.wise',
+    group: 'catrun',
+    icon: '🦊',
+    title: 'Хитрее мудреца',
+    description: 'Обгони Мудрого кота',
+    target: 1,
+    current: (d) => d.catrun.stats.wise.won,
+  },
+  {
+    id: 'run.no-fences',
+    group: 'catrun',
+    icon: '💨',
+    title: 'Чистый бег',
+    description: 'Обгони кота, не поставив ни одного забора',
+    target: 1,
+    current: (d) => runTotals(d.catrun).noFences,
+  },
+  {
+    id: 'run.friend',
+    group: 'catrun',
+    icon: '🎽',
+    title: 'Наперегонки',
+    description: 'Сыграй партию с другом на одном телефоне',
+    target: 1,
+    current: (d) => runFriendGames(d.catrun),
+  },
+  {
+    id: 'run.wins',
+    group: 'catrun',
+    icon: '🥇',
+    title: 'Чемпион забегов',
+    description: 'Обгони котов 25 раз',
+    target: 25,
+    current: (d) => runTotals(d.catrun).won,
+  },
+
   // ---------- Сборник ----------
   {
     // id прежний: кто уже получил награду за три игры, сохраняет её
@@ -404,12 +469,13 @@ export const ACHIEVEMENTS: Achievement[] = [
     icon: '🏆',
     title: 'Знаток Котоломок',
     description: 'Победи хотя бы раз в каждой игре сборника',
-    target: 5,
+    target: 6,
     current: (d) =>
       Number(passedLevels(d).length > 0) +
       Number(totalStats(d.sudoku).solved > 0) +
       Number(solvedPictures(d).length > 0) +
       Number(sweeperTotals(d.sweeper).solved > 0) +
-      Number(tttTotals(d.tictactoe).won > 0),
+      Number(tttTotals(d.tictactoe).won > 0) +
+      Number(runTotals(d.catrun).won > 0),
   },
 ];

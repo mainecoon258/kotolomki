@@ -36,17 +36,24 @@ describe('список достижений', () => {
         stats: { expert: { started: 2, solved: 1, abandoned: 1, clean: 1, cleanTime: 170 } },
         bestTime: { expert: 170 },
       }),
-    };
-    // Четыре игры из пяти — награды за весь сборник ещё нет
-    expect(status(raws)['all.trio']).toBe(false);
-    const s = status({
-      ...raws,
       tictactoe: JSON.stringify({
         version: 1,
         stats: { small: { wise: { drawn: 3, lost: 1 }, kitten: { won: 2 } } },
         friend: { big: { x: 1, o: 0, drawn: 0 } },
       }),
+    };
+    // Пять игр из шести — награды за весь сборник ещё нет
+    expect(status(raws)['all.trio']).toBe(false);
+    const s = status({
+      ...raws,
+      catrun: JSON.stringify({ version: 1, stats: { cat: { won: 2, lost: 1, noFences: 1 } }, friend: { blue: 0, red: 0 } }),
     });
+    expect(s['run.first']).toBe(true);
+    expect(s['run.cat']).toBe(true);
+    expect(s['run.no-fences']).toBe(true);
+    expect(s['run.wise']).toBe(false);
+    expect(s['run.friend']).toBe(false);
+    expect(s['run.wins']).toBe(false);
     expect(s['ttt.first']).toBe(true);
     expect(s['ttt.wise-draw']).toBe(true);
     expect(s['ttt.friend']).toBe(true);

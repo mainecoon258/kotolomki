@@ -2252,12 +2252,14 @@ button.game-card:active {
 }
 
 /* Чей ход — подсвеченная сторона счёта */
-.ttt-side {
+.ttt-side,
+.duel-side {
   position: relative;
   padding-bottom: 6px;
 }
 
-.ttt-side::after {
+.ttt-side::after,
+.duel-side::after {
   content: '';
   position: absolute;
   bottom: 0;
@@ -2268,19 +2270,23 @@ button.game-card:active {
   transition: background-color 0.2s;
 }
 
-.ttt-side.stat-right::after {
+.ttt-side.stat-right::after,
+.duel-side.stat-right::after {
   right: 0;
 }
 
-.ttt-side.turn::after {
+.ttt-side.turn::after,
+.duel-side.turn::after {
   background: var(--accent);
 }
 
-.ttt-side.turn .stat-label {
+.ttt-side.turn .stat-label,
+.duel-side.turn .stat-label {
   color: var(--text);
 }
 
-.ttt-side .stat-value {
+.ttt-side .stat-value,
+.duel-side .stat-value {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2487,4 +2493,296 @@ button.game-card:active {
   .ttt-screen .pill-btn span {
     display: none;
   }
+}
+
+/* ---------- Котобег ---------- */
+
+.run-screen {
+  position: relative;
+}
+
+.duel-side.side-red.turn::after {
+  background: #ffa94d;
+}
+
+/* Значок забора в счёте и на кнопке */
+.fence-icon {
+  display: inline-block;
+  width: 16px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+
+.side-red .fence-icon {
+  background: #ffa94d;
+}
+
+.stat-value .fence-icon {
+  margin: 0 7px 3px 0;
+  vertical-align: middle;
+}
+
+.side-red .stat-value .fence-icon {
+  margin: 0 0 3px 7px;
+}
+
+.run-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.run-board {
+  --n: 7;
+  --cell: 40px;
+  --gap: 10px;
+  --pitch: calc(var(--cell) + var(--gap));
+  position: relative;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+.run-cells {
+  display: grid;
+  grid-template-columns: repeat(var(--n), var(--cell));
+  grid-template-rows: repeat(var(--n), var(--cell));
+  gap: var(--gap);
+}
+
+.rcell {
+  position: relative;
+  border-radius: calc(var(--cell) * 0.2);
+  background: linear-gradient(180deg, #1f2a4a, #19223d);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 1px 0 rgba(0, 0, 0, 0.35);
+}
+
+/* Края-цели: верх — голубого кота, низ — рыжего */
+.rcell.goal-blue {
+  background: linear-gradient(180deg, #1d3b55, #19304a);
+}
+
+.rcell.goal-red {
+  background: linear-gradient(180deg, #3d2f2a, #33271f);
+}
+
+/* Куда можно шагнуть — точка в клетке */
+.rcell.reach::after {
+  content: '';
+  position: absolute;
+  inset: 34%;
+  border-radius: 50%;
+  background: rgba(94, 234, 255, 0.55);
+  animation: pop-in 0.2s ease-out both;
+}
+
+.rcell.reach-red::after {
+  background: rgba(255, 169, 77, 0.6);
+}
+
+.run-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Забор — в щели между клетками, длиной в две клетки */
+.fence {
+  position: absolute;
+  border-radius: 4px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+.fence.h {
+  left: calc(var(--ax) * var(--pitch));
+  top: calc((var(--ay) + 1) * var(--pitch) - var(--gap) - 1px);
+  width: calc(var(--cell) * 2 + var(--gap));
+  height: calc(var(--gap) + 2px);
+}
+
+.fence.v {
+  left: calc((var(--ax) + 1) * var(--pitch) - var(--gap) - 1px);
+  top: calc(var(--ay) * var(--pitch));
+  width: calc(var(--gap) + 2px);
+  height: calc(var(--cell) * 2 + var(--gap));
+}
+
+.fence.blue {
+  background: linear-gradient(135deg, #8ff4ff, #2fbfe0);
+}
+
+.fence.red {
+  background: linear-gradient(135deg, #ffc98f, #f08a2c);
+}
+
+.fence.fresh {
+  animation: pop-in 0.3s ease-out both;
+}
+
+/* Забор-примерка: полупрозрачный, красный — если так нельзя */
+.fence.ghost {
+  opacity: 0.6;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.5);
+  animation: ghost-pulse 1.1s ease-in-out infinite;
+}
+
+.fence.ghost.bad {
+  background: #ff6b7a;
+  opacity: 0.75;
+}
+
+@keyframes ghost-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.run-board.fence-mode .rcell:not(.goal-blue):not(.goal-red) {
+  background: linear-gradient(180deg, #1b2442, #161e37);
+}
+
+.pawn {
+  position: absolute;
+  left: calc(var(--px) * var(--pitch));
+  top: calc(var(--py) * var(--pitch));
+  width: var(--cell);
+  height: var(--cell);
+  display: grid;
+  place-items: center;
+  transition:
+    left 0.25s ease-out,
+    top 0.25s ease-out;
+}
+
+.pawn svg {
+  width: 84%;
+  height: 84%;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.5));
+}
+
+.pawn.blue .cat-head {
+  fill: #5eeaff;
+}
+
+.pawn.red .cat-head {
+  fill: #ffa94d;
+}
+
+.cat-eye {
+  fill: #0b1020;
+}
+
+.pawn.active svg {
+  animation: pawn-bob 1.6s ease-in-out infinite;
+}
+
+@keyframes pawn-bob {
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.pawn.winner svg {
+  animation: cat-jump 0.7s ease-out 2;
+}
+
+.run-status {
+  min-height: 2.9em;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  text-align: center;
+  line-height: 1.3;
+}
+
+.run-status b {
+  font-size: 16px;
+}
+
+.run-status span {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.run-status span.warn {
+  color: #ff8a96;
+}
+
+.run-bottom {
+  width: min(100%, 360px);
+  min-height: 104px;
+}
+
+.run-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.run-mode button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 4px;
+  font-size: 15px;
+}
+
+.run-mode button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.mode-cat {
+  display: grid;
+  width: 20px;
+  height: 20px;
+}
+
+.mode-cat .cat-head {
+  fill: var(--accent);
+}
+
+/* Ход рыжего кота (игра вдвоём): значки на кнопках — его цвета */
+.run-controls.red .mode-cat .cat-head {
+  fill: #ffa94d;
+}
+
+.run-controls.red .fence-icon {
+  background: #ffa94d;
+}
+
+.run-fence-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.run-fence-actions .btn {
+  justify-content: center;
+  padding: 10px 8px;
+  font-size: 15px;
+}
+
+.run-fence-actions .btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.run-fence-actions.idle {
+  visibility: hidden;
+}
+
+.run-actions {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
 }
