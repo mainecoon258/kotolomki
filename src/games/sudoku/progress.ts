@@ -1,5 +1,5 @@
 import type { GameStorage } from '../types';
-import { DIFFICULTIES, GENERATOR_VERSION, type Difficulty } from './generator';
+import { DIFFICULTIES, SUPPORTED_GENERATORS, type Difficulty } from './generator';
 import { CELLS, VARIANTS, type Variant } from './grid';
 
 /**
@@ -163,7 +163,7 @@ function validSavedGame(game: unknown): SavedGame | null {
   if (!game || typeof game !== 'object') return null;
   const g = game as Partial<SavedGame>;
   const ok =
-    g.gen === GENERATOR_VERSION &&
+    SUPPORTED_GENERATORS.includes(g.gen as number) &&
     (g.variant === undefined || VARIANTS.includes(g.variant)) &&
     DIFFICULTIES.includes(g.difficulty as Difficulty) &&
     isCount(g.number, 1) &&

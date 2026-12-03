@@ -1,8 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { DIFFICULTIES, LEVEL_OF, countSolutions, generateSudoku } from './generator';
-import { BOX_OF, COL_OF, DIAGONAL, DIAGONALS, ROW_OF } from './grid';
+import {
+  DIFFICULTIES,
+  GENERATOR_VERSION,
+  LEVEL_OF,
+  alwaysHasChoices,
+  countSolutions,
+  generateSudoku,
+} from './generator';
+import { BOX_OF, CLASSIC, COL_OF, DIAGONAL, DIAGONALS, ROW_OF } from './grid';
 import { findHint } from './hint';
-import { decodeNotes, decodeValues, encodeNotes, encodeValues, loadProgress, totalStats } from './progress';
+import {
+  decodeNotes,
+  decodeValues,
+  encodeNotes,
+  encodeValues,
+  loadProgress,
+  parseProgress,
+  totalStats,
+} from './progress';
 import { TECHNIQUE_LEVEL, grade, solveSteps, type Technique } from './solver';
 import { autoNotes, conflicts, createState, isComplete, placeDigit, remaining, toggleNote } from './state';
 
@@ -34,20 +49,54 @@ describe('генератор', () => {
   });
 });
 
-describe('классические задачи не изменились', () => {
-  it('отпечаток задач совпадает с записанным до появления диагонального варианта', () => {
-    const parts: string[] = [];
-    for (const d of DIFFICULTIES) {
-      for (const n of [1, 2, 3, 7, 20]) {
-        const p = generateSudoku(d, n);
-        parts.push(`${d}${n}:${p.level}:${p.puzzle.join('')}`);
-      }
+/** Отпечаток классических задач версии генератора — чтобы задачи не поменялись незаметно. */
+function fingerprint(version: number): { length: number; hash: string } {
+  const parts: string[] = [];
+  for (const d of DIFFICULTIES) {
+    for (const n of [1, 2, 3, 7, 20]) {
+      const p = generateSudoku(d, n, 'classic', version);
+      parts.push(`${d}${n}:${p.level}:${p.puzzle.join('')}`);
     }
-    const text = parts.join('|');
-    let hash = 0x811c9dc5;
-    for (const ch of text) hash = Math.imul(hash ^ ch.charCodeAt(0), 0x01000193) >>> 0;
-    expect(text.length).toBe(2294);
-    expect(hash.toString(16)).toBe('8788b7a3');
+  }
+  const text = parts.join('|');
+  let hash = 0x811c9dc5;
+  for (const ch of text) hash = Math.imul(hash ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+  return { length: text.length, hash: hash.toString(16) };
+}
+
+describe('классические задачи не изменились', () => {
+  it('версия 2 — как до диагонального варианта (по ней доигрываются начатые партии)', () => {
+    expect(fingerprint(2)).toEqual({ length: 2294, hash: '8788b7a3' });
+  });
+
+  it('версия 3 — облегчённые Новичок и Лёгкий', () => {
+    expect(GENERATOR_VERSION).toBe(3);
+    expect(fingerprint(3)).toEqual({ length: 2294, hash: 'ad24782c' });
+  });
+
+  it('в версии 3 Средний и выше — те же задачи, что во 2-й', () => {
+    for (const d of ['medium', 'hard', 'expert'] as const) {
+      for (const n of [1, 2, 9]) expect(generateSudoku(d, n, 'classic', 3)).toEqual(generateSudoku(d, n, 'classic', 2));
+    }
+  });
+});
+
+describe('простые уровни не застревают', () => {
+  const cases = (['beginner', 'easy'] as const).flatMap((d) =>
+    (['classic', 'diagonal'] as const).flatMap((v) => [1, 2, 3, 4, 5, 6].map((n) => [d, v, n] as const)),
+  );
+
+  it.each(cases)('%s (%s) №%i: всегда есть несколько очевидных ходов', (difficulty, variant, number) => {
+    const { puzzle } = generateSudoku(difficulty, number, variant);
+    const geo = variant === 'diagonal' ? DIAGONAL : CLASSIC;
+    const clues = puzzle.filter(Boolean).length;
+    if (difficulty === 'beginner') {
+      expect(clues).toBeGreaterThanOrEqual(46);
+      expect(alwaysHasChoices(puzzle, 1, 4, geo)).toBe(true);
+    } else {
+      expect(clues).toBeGreaterThanOrEqual(35);
+      expect(alwaysHasChoices(puzzle, 2, 3, geo)).toBe(true);
+    }
   });
 });
 
@@ -210,6 +259,27 @@ describe('сохранение партии', () => {
     expect(decodeValues(encodeValues(values))).toEqual(values);
     expect(decodeNotes(encodeNotes(notes))).toEqual(notes);
     expect(decodeValues('123')).toBeNull();
+  });
+
+  it('партия, начатая до облегчения уровней, продолжается; совсем старая — нет', () => {
+    const game = (gen: number) =>
+      JSON.stringify({
+        version: 2,
+        current: {
+          gen,
+          difficulty: 'beginner',
+          number: 3,
+          values: '0'.repeat(81),
+          notes: '0'.repeat(81 * 2),
+          time: 120,
+          hints: 0,
+          mode: 'show',
+          mistakes: 0,
+        },
+      });
+    expect(parseProgress(game(2)).current?.gen).toBe(2);
+    expect(parseProgress(game(3)).current?.gen).toBe(3);
+    expect(parseProgress(game(1)).current).toBeNull();
   });
 });
 

@@ -1,12 +1,12 @@
 import { mulberry32, type Rng } from '../../lib/rng';
 import { ALL_DIGITS, CELLS, CLASSIC, bitCount, geometryFor, type Geometry, type Variant } from './grid';
-import { grade } from './solver';
+import { applyStep, boardFrom, findStep, grade, type Board } from './solver';
 
 /**
- * Версия генератора. Меняется, когда те же номер и сложность начинают давать другую задачу, —
- * тогда сохранённые партии старой версии продолжить нельзя.
+ * Версия генератора. Меняется, когда те же номер и сложность начинают давать другую задачу.
+ * Сохранённая партия помнит свою версию и продолжается с той же задачей (см. RECIPES).
  */
-export const GENERATOR_VERSION = 2;
+export const GENERATOR_VERSION = 3;
 
 export const DIFFICULTIES = ['beginner', 'easy', 'medium', 'hard', 'expert'] as const;
 export type Difficulty = (typeof DIFFICULTIES)[number];
@@ -14,8 +14,31 @@ export type Difficulty = (typeof DIFFICULTIES)[number];
 /** Уровень приёмов, которые понадобятся (см. solver.ts). */
 export const LEVEL_OF: Record<Difficulty, number> = { beginner: 1, easy: 2, medium: 3, hard: 4, expert: 5 };
 
-/** Меньше этого числа открытых цифр не опускаемся — простым уровням не нужна «пустыня». */
-const CLUE_FLOOR: Record<Difficulty, number> = { beginner: 38, easy: 31, medium: 17, hard: 17, expert: 17 };
+interface Recipe {
+  /** Меньше этого числа открытых цифр не опускаемся — простым уровням не нужна «пустыня». */
+  clueFloor: Record<Difficulty, number>;
+  /**
+   * Сколько очевидных ходов должно быть на поле в любой момент решения (0 — не проверяем).
+   * Когда ход всего один, его ищешь минутами — на простых уровнях так быть не должно.
+   */
+  minChoices: Record<Difficulty, number>;
+}
+
+/** Рецепты по версиям генератора. Старые не удаляем: по ним восстанавливаются начатые партии. */
+const RECIPES: Record<number, Recipe> = {
+  2: {
+    clueFloor: { beginner: 38, easy: 31, medium: 17, hard: 17, expert: 17 },
+    minChoices: { beginner: 0, easy: 0, medium: 0, hard: 0, expert: 0 },
+  },
+  // Новичок и Лёгкий стали заметно легче; Средний и выше — те же задачи, что во 2-й версии
+  3: {
+    clueFloor: { beginner: 46, easy: 35, medium: 17, hard: 17, expert: 17 },
+    minChoices: { beginner: 4, easy: 3, medium: 0, hard: 0, expert: 0 },
+  },
+};
+
+/** Версии, партии которых можно продолжить. */
+export const SUPPORTED_GENERATORS = Object.keys(RECIPES).map(Number);
 
 /** Сколько раз пробуем получить задачу ровно нужного уровня. */
 const MAX_ATTEMPTS = 60;
@@ -49,20 +72,28 @@ export interface SudokuPuzzle {
  * Берём случайную решённую сетку и убираем цифры, пока задача остаётся решаемой приёмами
  * не сложнее нужного уровня. Если в итоге она вышла проще — пробуем снова с новой сеткой.
  */
-export function generateSudoku(difficulty: Difficulty, number: number, variant: Variant = 'classic'): SudokuPuzzle {
+export function generateSudoku(
+  difficulty: Difficulty,
+  number: number,
+  variant: Variant = 'classic',
+  version: number = GENERATOR_VERSION,
+): SudokuPuzzle {
+  const recipe = RECIPES[version] ?? RECIPES[GENERATOR_VERSION];
   const geo = geometryFor(variant);
   const rng = mulberry32(seedFor(difficulty, number, variant));
   const target = LEVEL_OF[difficulty];
+  const minClues = recipe.clueFloor[difficulty];
+  const minChoices = recipe.minChoices[difficulty];
   let best: SudokuPuzzle | null = null;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const candidate = carve(rng, target, CLUE_FLOOR[difficulty], geo);
+    const candidate = carve(rng, target, minClues, minChoices, geo);
     if (candidate.level === target) return candidate;
     if (!best || candidate.level > best.level) best = candidate;
   }
   return best!;
 }
 
-function carve(rng: Rng, maxLevel: number, minClues: number, geo: Geometry): SudokuPuzzle {
+function carve(rng: Rng, maxLevel: number, minClues: number, minChoices: number, geo: Geometry): SudokuPuzzle {
   const solution = randomSolvedGrid(rng, geo);
   const puzzle = solution.slice();
   let clues = CELLS;
@@ -71,10 +102,75 @@ function carve(rng: Rng, maxLevel: number, minClues: number, geo: Geometry): Sud
     const value = puzzle[i];
     puzzle[i] = 0;
     // grade решает задачу без угадывания — если решил, решение единственное
-    if (grade(puzzle, maxLevel, geo) <= maxLevel) clues--;
+    const ok = minChoices
+      ? alwaysHasChoices(puzzle, maxLevel, minChoices, geo)
+      : grade(puzzle, maxLevel, geo) <= maxLevel;
+    if (ok) clues--;
     else puzzle[i] = value;
   }
   return { puzzle, solution, level: grade(puzzle, undefined, geo) };
+}
+
+/** Квадраты 3×3 — группы 18…26. */
+const BOX_UNITS = Array.from({ length: 9 }, (_, k) => 18 + k);
+
+/**
+ * Сколько клеток можно заполнить прямо сейчас «одиночками» уровня ≤ level:
+ * уровень 1 — последняя клетка группы и единственное место цифры в квадрате,
+ * уровень 2 — ещё единственное место в строке/столбце и единственная цифра для клетки.
+ */
+export function countChoices(b: Board, level: number): number {
+  const cells = new Set<number>();
+  const { units } = b.geo;
+  for (let u = 0; u < units.length; u++) {
+    let empty = -1;
+    let count = 0;
+    for (const c of units[u]) {
+      if (!b.values[c]) {
+        count++;
+        empty = c;
+      }
+    }
+    if (count === 1) cells.add(empty);
+  }
+  const searchUnits = level >= 2 ? units.map((_, u) => u) : BOX_UNITS;
+  for (const u of searchUnits) {
+    for (let d = 1; d <= 9; d++) {
+      const bit = 1 << d;
+      let at = -1;
+      let count = 0;
+      for (const c of units[u]) {
+        if (b.cand[c] & bit) {
+          count++;
+          at = c;
+          if (count > 1) break;
+        }
+      }
+      if (count === 1) cells.add(at);
+    }
+  }
+  if (level >= 2) {
+    for (let c = 0; c < CELLS; c++) {
+      const m = b.cand[c];
+      if (!b.values[c] && m && !(m & (m - 1))) cells.add(c);
+    }
+  }
+  return cells.size;
+}
+
+/**
+ * Всю дорогу на поле есть хотя бы min очевидных ходов (под конец — сколько осталось пустых клеток).
+ * Задача, которую так не решить, тоже не годится.
+ */
+export function alwaysHasChoices(puzzle: readonly number[], level: number, min: number, geo: Geometry = CLASSIC): boolean {
+  const b = boardFrom(puzzle, geo);
+  while (b.left > 0) {
+    const step = findStep(b, level);
+    if (!step) return false;
+    if (step.place && countChoices(b, level) < Math.min(min, b.left)) return false;
+    applyStep(b, step);
+  }
+  return true;
 }
 
 /** Маски цифр, уже стоящих в каждой группе, — для быстрого перебора. */

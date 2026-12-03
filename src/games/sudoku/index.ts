@@ -378,6 +378,8 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   let difficulty: Difficulty = 'easy';
   let number = 1;
   let variant: Variant = 'classic';
+  /** Версия генератора текущей партии: начатая до обновления доигрывается со своей задачей. */
+  let gen = GENERATOR_VERSION;
   let mode: MistakeMode = 'show';
   /** Режим «сначала цифра»: выбранная цифра (0 — не выбрана). */
   let armed = 0;
@@ -731,13 +733,15 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     ui.loading.hidden = false;
     await letPaint();
     const v: Variant = saved ? (saved.variant ?? 'classic') : progress.settings.variant;
-    const { puzzle, solution } = generateSudoku(d, n, v);
+    const g = saved?.gen ?? GENERATOR_VERSION;
+    const { puzzle, solution } = generateSudoku(d, n, v, g);
     ui.loading.hidden = true;
     busy = false;
     if (destroyed) return;
 
     const s = rules.createState(puzzle, solution, geometryFor(v));
     variant = v;
+    gen = g;
     const savedValues = saved && decodeValues(saved.values);
     const savedNotes = saved && decodeNotes(saved.notes);
     if (savedValues && savedNotes) {
@@ -806,7 +810,7 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
       status !== 'playing'
         ? null
         : {
-            gen: GENERATOR_VERSION,
+            gen,
             difficulty,
             number,
             values: encodeValues(state.values),
