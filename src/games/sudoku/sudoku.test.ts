@@ -10,6 +10,7 @@ import {
 import { BOX_OF, CLASSIC, COL_OF, DIAGONAL, DIAGONALS, ROW_OF } from './grid';
 import { findHint } from './hint';
 import {
+  averageTime,
   decodeNotes,
   decodeValues,
   encodeNotes,
@@ -19,7 +20,16 @@ import {
   totalStats,
 } from './progress';
 import { TECHNIQUE_LEVEL, grade, solveSteps, type Technique } from './solver';
-import { autoNotes, conflicts, createState, isComplete, placeDigit, remaining, toggleNote } from './state';
+import {
+  autoNotes,
+  conflicts,
+  createState,
+  hasPlayerInput,
+  isComplete,
+  placeDigit,
+  remaining,
+  toggleNote,
+} from './state';
 
 function isValidSolution(grid: number[]): boolean {
   for (let unit = 0; unit < 9; unit++) {
@@ -244,11 +254,67 @@ describe('статистика', () => {
   });
 
   it('новая статистика читается целиком и складывается по уровням', async () => {
-    const stats = { started: 5, solved: 3, lost: 1, abandoned: 1, solveTime: 900, playTime: 1200, mistakes: 4, hints: 2, clean: 2 };
+    const stats = {
+      started: 5,
+      solved: 3,
+      lost: 1,
+      abandoned: 1,
+      solveTime: 900,
+      playTime: 1200,
+      mistakes: 4,
+      hints: 2,
+      clean: 2,
+      cleanTime: 500,
+    };
     const progress = await loadProgress(storageWith({ version: 2, stats: { hard: stats, easy: stats }, streak: { current: 2, best: 4 } }));
     expect(progress.stats.hard).toEqual(stats);
     expect(totalStats(progress).mistakes).toBe(8);
     expect(progress.streak).toEqual({ current: 2, best: 4 });
+    expect(averageTime(progress.stats.hard)).toBe(250);
+  });
+
+  it('среднее время — без подсказок; старые сохранения пересчитываются', () => {
+    const base = { started: 4, lost: 0, abandoned: 0, playTime: 2000, mistakes: 0, hints: 2 };
+    const progress = parseProgress(
+      JSON.stringify({
+        version: 2,
+        stats: {
+          // Одна партия без подсказок (5:31) и одна с подсказками (3:15): среднее = рекорд
+          beginner: { ...base, solved: 2, clean: 1, solveTime: 331 + 195 },
+          // Все без подсказок — время известно точно
+          easy: { ...base, solved: 2, clean: 2, solveTime: 700 },
+          // Без подсказок не решено ни одной
+          medium: { ...base, solved: 1, clean: 0, solveTime: 400 },
+          // Точно не узнать: среднее по всем, но не быстрее рекорда
+          hard: { ...base, solved: 3, clean: 2, solveTime: 900 },
+        },
+        bestTime: { beginner: 331, easy: 300, hard: 320 },
+      }),
+    );
+    expect(averageTime(progress.stats.beginner)).toBe(331);
+    expect(progress.stats.easy.cleanTime).toBe(700);
+    expect(averageTime(progress.stats.medium)).toBeNull();
+    expect(progress.stats.hard.cleanTime).toBe(640);
+    for (const d of DIFFICULTIES) {
+      const avg = averageTime(progress.stats[d]);
+      const best = progress.bestTime[d];
+      if (avg !== null && best !== undefined) expect(avg).toBeGreaterThanOrEqual(best);
+    }
+  });
+});
+
+describe('пустая партия', () => {
+  it('ход игрока — это вписанная цифра или заметка, открытые цифры не в счёт', () => {
+    const { puzzle, solution } = generateSudoku('beginner', 1);
+    const s = createState(puzzle, solution);
+    expect(hasPlayerInput(s)).toBe(false);
+    const empty = puzzle.indexOf(0);
+    toggleNote(s, empty, 5);
+    expect(hasPlayerInput(s)).toBe(true);
+    toggleNote(s, empty, 5);
+    expect(hasPlayerInput(s)).toBe(false);
+    placeDigit(s, empty, solution[empty]);
+    expect(hasPlayerInput(s)).toBe(true);
   });
 });
 

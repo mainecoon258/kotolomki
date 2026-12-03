@@ -44,7 +44,7 @@ export interface DifficultyStats {
   solved: number;
   /** Проиграно в режиме «3 ошибки». */
   lost: number;
-  /** Брошено: начал новую, не доиграв текущую. */
+  /** Брошено: начал новую, не доиграв текущую (пустые партии без единого хода не в счёт). */
   abandoned: number;
   /** Суммарное время решённых партий — для среднего. */
   solveTime: number;
@@ -54,6 +54,8 @@ export interface DifficultyStats {
   hints: number;
   /** Решено без единой подсказки. */
   clean: number;
+  /** Суммарное время партий без подсказок — для среднего (как и рекорд, только без подсказок). */
+  cleanTime: number;
 }
 
 const STAT_KEYS: (keyof DifficultyStats)[] = [
@@ -66,7 +68,25 @@ const STAT_KEYS: (keyof DifficultyStats)[] = [
   'mistakes',
   'hints',
   'clean',
+  'cleanTime',
 ];
+
+/** Среднее время решения без подсказок или null, если таких партий нет. */
+export function averageTime(s: DifficultyStats): number | null {
+  return s.clean ? Math.round(s.cleanTime / s.clean) : null;
+}
+
+/**
+ * Раньше время партий без подсказок отдельно не копилось. Восстанавливаем его:
+ * точно — когда все партии без подсказок или такая партия одна (её время и есть рекорд),
+ * иначе — по среднему за все партии, но не быстрее рекорда.
+ */
+function estimateCleanTime(s: DifficultyStats, best: number | undefined): number {
+  if (!s.clean) return 0;
+  if (s.clean === s.solved) return s.solveTime;
+  if (s.clean === 1 && best !== undefined) return best;
+  return Math.max(Math.round((s.solveTime / s.solved) * s.clean), (best ?? 0) * s.clean);
+}
 
 export interface SudokuProgress {
   version: 2;
@@ -148,6 +168,10 @@ export function parseProgress(raw: string | null): SudokuProgress {
       if (VARIANTS.includes(variant as Variant)) progress.settings.variant = variant as Variant;
       const input = data.settings?.inputMode;
       if (INPUT_MODES.includes(input as InputMode)) progress.settings.inputMode = input as InputMode;
+    }
+    for (const d of DIFFICULTIES) {
+      const stats = progress.stats[d];
+      if (!isCount(data.stats?.[d]?.cleanTime, 0)) stats.cleanTime = estimateCleanTime(stats, progress.bestTime[d]);
     }
   } catch {
     // повреждённое сохранение — начинаем с чистого листа

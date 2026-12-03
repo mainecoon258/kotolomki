@@ -8,6 +8,7 @@ import { CELLS, COL_OF, ROW_OF, UNITS, geometryFor, type Variant } from './grid'
 import { findHint, type Hint } from './hint';
 import {
   MISTAKE_MODES,
+  averageTime,
   decodeNotes,
   decodeValues,
   encodeNotes,
@@ -233,7 +234,8 @@ function statsHtml(progress: SudokuProgress, filter: StatsFilter): string {
   const s: DifficultyStats = filter === 'all' ? totalStats(progress) : progress.stats[filter];
   const finished = s.solved + s.lost + s.abandoned;
   const winRate = finished ? Math.round((s.solved / finished) * 100) : null;
-  const avg = s.solved ? formatTime(Math.round(s.solveTime / s.solved)) : '—';
+  const avgTime = averageTime(s);
+  const avg = avgTime === null ? '—' : formatTime(avgTime);
 
   let html = `
     <div class="hero-stat">
@@ -270,11 +272,12 @@ function statsHtml(progress: SudokuProgress, filter: StatsFilter): string {
     for (const d of DIFFICULTIES) {
       const ds = progress.stats[d];
       const best = progress.bestTime[d];
+      const average = averageTime(ds);
       html += `<tr><td>${DIFFICULTY_INFO[d].name}</td><td>${ds.solved}</td>
         <td>${best === undefined ? '—' : formatTime(best)}</td>
-        <td>${ds.solved ? formatTime(Math.round(ds.solveTime / ds.solved)) : '—'}</td></tr>`;
+        <td>${average === null ? '—' : formatTime(average)}</td></tr>`;
     }
-    html += '</tbody></table><p class="stats-note">Лучшее время считается только для партий без подсказок.</p>';
+    html += '</tbody></table><p class="stats-note">Лучшее и среднее время — по партиям без подсказок.</p>';
   }
   return html;
 }
@@ -778,9 +781,15 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
   async function startNew(d: Difficulty): Promise<void> {
     if (busy) return;
     if (state && status === 'playing') {
-      // Бросил недоигранную партию — это тоже итог, и серия побед прерывается
-      stats().abandoned++;
-      progress.streak.current = 0;
+      const s = stats();
+      if (rules.hasPlayerInput(state) || hints > 0 || mistakes > 0) {
+        // Бросил начатую партию — это тоже итог, и серия побед прерывается
+        s.abandoned++;
+        progress.streak.current = 0;
+      } else {
+        // В партии не было ни одного хода — просто смотрел; не считаем ни начатой, ни брошенной
+        s.started = Math.max(s.solved + s.lost + s.abandoned, s.started - 1);
+      }
     }
     progress.stats[d].started++;
     const n = progress.next[d];
@@ -842,7 +851,10 @@ function mount(root: HTMLElement, ctx: GameContext): GameInstance {
     const s = stats();
     s.solved++;
     s.solveTime += elapsed;
-    if (hints === 0) s.clean++;
+    if (hints === 0) {
+      s.clean++;
+      s.cleanTime += elapsed;
+    }
     progress.streak.current++;
     progress.streak.best = Math.max(progress.streak.best, progress.streak.current);
     const best = progress.bestTime[difficulty];

@@ -69,6 +69,11 @@ export function remaining(values: readonly number[]): number[] {
   return left;
 }
 
+/** Игрок уже что-то вписал: цифру или заметку. */
+export function hasPlayerInput(s: SudokuState): boolean {
+  return s.values.some((v, i) => v !== 0 && s.puzzle[i] === 0) || s.notes.some((mask) => mask !== 0);
+}
+
 export function isComplete(s: SudokuState): boolean {
   return s.values.every((v, i) => v === s.solution[i]);
 }
